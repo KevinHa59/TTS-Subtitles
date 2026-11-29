@@ -14,7 +14,13 @@ import {
   replaceVideoDubbingSubtitleSources,
   resolveVideoDubbingTtsItems,
 } from "../utils/videoDubbingQueue";
-import { fitTextOverlaysToVideoDuration } from "../utils/videoDubbingOverlays";
+import {
+  fitTextOverlaysToVideoDuration,
+  pickSubtitleCueStyle,
+  resolveSubtitleCueFullStyle,
+  resolveSubtitleCueTextStyle,
+  stripSubtitleCueStyle,
+} from "../utils/videoDubbingOverlays";
 import {
   adjustSubtitleCueTimings,
   adjustSubtitleTimelineZoom,
@@ -3357,10 +3363,11 @@ export default function VideoDubbingTab() {
       logoPaddingPx,
       logoPosition,
       subtitlesEnabled: subtitlesEnabled && sourceCues.length > 0,
-      subtitles: sourceCues.map(({ startTime, endTime, text }) => ({
-        startTime,
-        endTime,
-        text,
+      subtitles: sourceCues.map((cue) => ({
+        startTime: cue.startTime,
+        endTime: cue.endTime,
+        text: cue.text,
+        ...pickSubtitleCueStyle(cue),
       })),
       textOverlays: textOverlayClips,
       subtitleFontSize,
@@ -5577,6 +5584,7 @@ export default function VideoDubbingTab() {
           startTime: cue.startTime,
           endTime: cue.endTime,
           text: cue.text,
+          ...pickSubtitleCueStyle(cue),
         })),
       };
     });
@@ -6750,6 +6758,57 @@ export default function VideoDubbingTab() {
     if (patch.lineSpacingPx !== undefined)
       setSubtitleLineSpacingPx(patch.lineSpacingPx);
   };
+  const subtitleTimelineFullStyleValue = {
+    ...subtitleTextStyleValue,
+    backgroundMode: subtitleBackgroundMode,
+    backgroundColor: subtitleBackgroundColor,
+    backgroundTransparent: subtitleBackgroundTransparent,
+    backgroundImage: subtitleBackgroundImage,
+    paddingPx: subtitlePaddingPx,
+    marginPx: subtitleMarginPx,
+    position: subtitlePosition,
+  };
+  const selectedSubtitleCueItem =
+    selectedSubtitleCue !== null
+      ? (previewSubtitleCues[selectedSubtitleCue] ?? null)
+      : null;
+  const selectedSubtitleCueTextStyleValue = resolveSubtitleCueTextStyle(
+    selectedSubtitleCueItem,
+    subtitleTextStyleValue,
+  );
+  const selectedSubtitleCueFullStyleValue = resolveSubtitleCueFullStyle(
+    selectedSubtitleCueItem,
+    subtitleTimelineFullStyleValue,
+  );
+  const saveSelectedSubtitleCueAsTimelineStyle = () => {
+    if (!selectedSubtitleCueItem) return;
+    const styleToSave = resolveSubtitleCueFullStyle(
+      selectedSubtitleCueItem,
+      subtitleTimelineFullStyleValue,
+    );
+    updateSubtitleTextStyle(styleToSave);
+    setSubtitleBackgroundMode(styleToSave.backgroundMode);
+    setSubtitleBackgroundColor(styleToSave.backgroundColor);
+    setSubtitleBackgroundTransparent(styleToSave.backgroundTransparent);
+    setSubtitleBackgroundImage(styleToSave.backgroundImage);
+    setSubtitlePaddingPx(styleToSave.paddingPx);
+    setSubtitleMarginPx(styleToSave.marginPx);
+    setSubtitlePosition(styleToSave.position);
+    if (job?.id) {
+      void saveSubtitleMarginForJob(job.id, styleToSave.marginPx);
+    }
+    updatePreviewSubtitleCues((cues) =>
+      cues.map((cue) => stripSubtitleCueStyle(cue)),
+    );
+  };
+  const resetSelectedSubtitleCueStyle = () => {
+    if (selectedSubtitleCue === null) return;
+    updatePreviewSubtitleCues((cues) =>
+      cues.map((cue, index) =>
+        index === selectedSubtitleCue ? stripSubtitleCueStyle(cue) : cue,
+      ),
+    );
+  };
   const startTextOverlayPreviewDrag = (event, cueIndex) => {
     const stage = previewStageRef.current;
     if (!stage) return;
@@ -7182,16 +7241,21 @@ export default function VideoDubbingTab() {
     removeSelectedEndSceneText,
     renderSubtitleTimingAdjustment,
     requestMasterEdit,
+    resetSelectedSubtitleCueStyle,
     runMasterEditAction,
     masterEditBusy,
     restartMixerPreview,
     saveEndSceneForCurrentVideo,
+    saveSelectedSubtitleCueAsTimelineStyle,
     scheduleSubtitleMarginSave,
     seekMixerPreview,
     seekSubtitleTimeline,
     selectedEndSceneCue,
     selectedEndSceneTextIndex,
     selectedSubtitleCue,
+    selectedSubtitleCueFullStyleValue,
+    selectedSubtitleCueItem,
+    selectedSubtitleCueTextStyleValue,
     selectedSubtitleCueTtsItem,
     selectedTextOverlay,
     selectedVoice,
@@ -7289,6 +7353,7 @@ export default function VideoDubbingTab() {
     subtitlePosition,
     subtitleTextCase,
     subtitleTextStyleValue,
+    subtitleTimelineFullStyleValue,
     subtitleTimelineCursor,
     subtitleTimelineDuration,
     subtitleTimelineItems,
@@ -7329,9 +7394,19 @@ export default function VideoDubbingTab() {
       >
         {subtitleBackgroundPickerOpen && (
           <SubtitleBackgroundPickerModal
-            setSubtitleBackgroundImage={setSubtitleBackgroundImage}
+            setSubtitleBackgroundImage={(image) => {
+              if (selectedSubtitleCueItem) {
+                updateSelectedSubtitleCue({ backgroundImage: image });
+              } else {
+                setSubtitleBackgroundImage(image);
+              }
+            }}
             setSubtitleBackgroundPickerOpen={setSubtitleBackgroundPickerOpen}
-            subtitleBackgroundImage={subtitleBackgroundImage}
+            subtitleBackgroundImage={
+              selectedSubtitleCueItem
+                ? selectedSubtitleCueFullStyleValue.backgroundImage
+                : subtitleBackgroundImage
+            }
             subtitleBackgroundSliceUrl={subtitleBackgroundSliceUrl}
             subtitleBackgrounds={subtitleBackgrounds}
           />

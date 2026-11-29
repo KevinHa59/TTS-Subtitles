@@ -87,6 +87,25 @@ export interface VideoDubbingSubtitleCue {
   startTime: number;
   endTime: number;
   text: string;
+  fontSize?: number;
+  fontFamily?: string;
+  color?: string;
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+  textCase?: "none" | "uppercase" | "lowercase" | "capitalize";
+  outlineEnabled?: boolean;
+  outlineColor?: string;
+  outlineWidthPx?: number;
+  characterSpacingPx?: number;
+  lineSpacingPx?: number;
+  backgroundMode?: "none" | "color" | "image";
+  backgroundColor?: string;
+  backgroundTransparent?: boolean;
+  backgroundImage?: string | null;
+  paddingPx?: number;
+  marginPx?: number;
+  position?: VideoDubbingOverlayPosition;
 }
 
 export interface VideoDubbingTextOverlayCue extends VideoDubbingSubtitleCue {

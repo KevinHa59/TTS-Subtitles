@@ -1,3 +1,4 @@
+import { resolveSubtitleCueFullStyle } from "../../utils/videoDubbingOverlays";
 import SubtitleOverlayRenderer from "../SubtitleOverlayRenderer";
 import { getOverlayAlignment, getSubtitleTextAlignment } from "./helpers";
 
@@ -118,39 +119,72 @@ export default function VideoPlayerStage(props) {
             />
           </div>
         )}
-        {activePreviewSubtitle && !previewingEndScene && (
+        {activePreviewSubtitle && !previewingEndScene && (() => {
+          const activeSubtitleStyle = resolveSubtitleCueFullStyle(
+            activePreviewSubtitle,
+            {
+              fontFamily: subtitleFontFamily,
+              fontSize: subtitleFontSize,
+              bold: subtitleBold,
+              italic: subtitleItalic,
+              underline: subtitleUnderline,
+              textCase: subtitleTextCase,
+              color: subtitleColor,
+              outlineEnabled: subtitleOutlineEnabled,
+              outlineColor: subtitleOutlineColor,
+              outlineWidthPx: subtitleOutlineWidthPx,
+              characterSpacingPx: subtitleCharacterSpacingPx,
+              lineSpacingPx: subtitleLineSpacingPx,
+              backgroundMode: subtitleBackgroundMode,
+              backgroundColor: subtitleBackgroundColor,
+              backgroundTransparent: subtitleBackgroundTransparent,
+              backgroundImage: subtitleBackgroundImage,
+              paddingPx: subtitlePaddingPx,
+              marginPx: subtitleMarginPx,
+              position: subtitlePosition,
+            },
+          );
+          const activeSubtitleAlignment = getOverlayAlignment(
+            activeSubtitleStyle.position,
+          );
+          return (
           <div
             className="pointer-events-none absolute inset-0 flex"
             style={{
-              justifyContent: subtitleOverlayAlignment.horizontal,
-              alignItems: subtitleOverlayAlignment.vertical,
-              padding: `${subtitleMarginPx * previewOverlayScale}px`,
+              justifyContent: activeSubtitleAlignment.horizontal,
+              alignItems: activeSubtitleAlignment.vertical,
+              padding: `${activeSubtitleStyle.marginPx * previewOverlayScale}px`,
             }}
           >
             <SubtitleOverlayRenderer
               text={activePreviewSubtitle.text}
               scale={previewOverlayScale}
-              fontSize={subtitleFontSize}
-              fontFamily={subtitleFontFamily}
-              fontWeight={subtitleBold}
-              fontStyle={subtitleItalic}
-              underline={subtitleUnderline}
-              textCase={subtitleTextCase}
-              outlineEnabled={subtitleOutlineEnabled}
-              outlineColor={subtitleOutlineColor}
-              outlineWidthPx={subtitleOutlineWidthPx}
-              characterSpacingPx={subtitleCharacterSpacingPx}
-              lineSpacingPx={subtitleLineSpacingPx}
-              color={subtitleColor}
-              backgroundMode={subtitleBackgroundMode}
-              backgroundColor={subtitleBackgroundColor}
-              backgroundTransparent={subtitleBackgroundTransparent}
-              backgroundImage={subtitleBackgroundImage}
-              paddingPx={subtitlePaddingPx}
-              position={subtitlePosition}
+              fontSize={activeSubtitleStyle.fontSize}
+              fontFamily={activeSubtitleStyle.fontFamily}
+              fontWeight={activeSubtitleStyle.bold}
+              fontStyle={activeSubtitleStyle.italic}
+              underline={activeSubtitleStyle.underline}
+              textCase={activeSubtitleStyle.textCase}
+              outlineEnabled={activeSubtitleStyle.outlineEnabled}
+              outlineColor={activeSubtitleStyle.outlineColor}
+              outlineWidthPx={activeSubtitleStyle.outlineWidthPx}
+              characterSpacingPx={activeSubtitleStyle.characterSpacingPx}
+              lineSpacingPx={activeSubtitleStyle.lineSpacingPx}
+              color={activeSubtitleStyle.color}
+              backgroundMode={activeSubtitleStyle.backgroundMode}
+              backgroundColor={activeSubtitleStyle.backgroundColor}
+              backgroundTransparent={
+                activeSubtitleStyle.backgroundMode === "none"
+                  ? true
+                  : activeSubtitleStyle.backgroundTransparent
+              }
+              backgroundImage={activeSubtitleStyle.backgroundImage}
+              paddingPx={activeSubtitleStyle.paddingPx}
+              position={activeSubtitleStyle.position}
             />
           </div>
-        )}
+          );
+        })()}
         {activePreviewTextItems
           .filter(({ cue }) => !previewingEndScene || cue.isTitle)
           .map(({ cue, index }) => {

@@ -1949,33 +1949,43 @@ export class VideoDubbingMediaCoordinator {
         : []),
     ];
     const renderItems = [
-      ...(settings.subtitlesEnabled ? settings.subtitles.map((cue) => ({
+      ...(settings.subtitlesEnabled ? settings.subtitles.map((cue) => {
+        const backgroundMode = cue.backgroundMode ?? settings.subtitleBackgroundMode ?? "color";
+        return {
         cue,
         style: {
-          fontSize: settings.subtitleFontSize,
-          fontFamily: settings.subtitleFontFamily,
-          color: settings.subtitleColor,
-          bold: settings.subtitleBold,
-          italic: settings.subtitleItalic,
-          underline: settings.subtitleUnderline ?? false,
-          textCase: settings.subtitleTextCase ?? "none",
-          outlineEnabled: settings.subtitleOutlineEnabled ?? false,
-          outlineColor: settings.subtitleOutlineColor ?? "#000000",
-          outlineWidthPx: settings.subtitleOutlineWidthPx ?? 2,
-          characterSpacingPx: settings.subtitleCharacterSpacingPx ?? 0,
-          lineSpacingPx: settings.subtitleLineSpacingPx ?? 0,
-          position: settings.subtitlePosition,
+          fontSize: cue.fontSize ?? settings.subtitleFontSize,
+          fontFamily: cue.fontFamily ?? settings.subtitleFontFamily,
+          color: cue.color ?? settings.subtitleColor,
+          bold: cue.bold ?? settings.subtitleBold,
+          italic: cue.italic ?? settings.subtitleItalic,
+          underline: cue.underline ?? settings.subtitleUnderline ?? false,
+          textCase: cue.textCase ?? settings.subtitleTextCase ?? "none",
+          outlineEnabled: cue.outlineEnabled ?? settings.subtitleOutlineEnabled ?? false,
+          outlineColor: cue.outlineColor ?? settings.subtitleOutlineColor ?? "#000000",
+          outlineWidthPx: cue.outlineWidthPx ?? settings.subtitleOutlineWidthPx ?? 2,
+          characterSpacingPx: cue.characterSpacingPx ?? settings.subtitleCharacterSpacingPx ?? 0,
+          lineSpacingPx: cue.lineSpacingPx ?? settings.subtitleLineSpacingPx ?? 0,
+          position: cue.position ?? settings.subtitlePosition,
           xPercent: undefined,
           yPercent: undefined,
-          backgroundMode: settings.subtitleBackgroundMode ?? "color" as const,
-          backgroundColor: settings.subtitleBackgroundColor,
-          backgroundTransparent: settings.subtitleBackgroundTransparent ?? false,
-          backgroundImage: settings.subtitleBackgroundImage,
-          paddingPx: settings.subtitlePaddingPx,
-          marginPx: settings.subtitleMarginPx,
+          backgroundMode,
+          backgroundColor: cue.backgroundColor ?? settings.subtitleBackgroundColor,
+          backgroundTransparent:
+            backgroundMode === "none"
+              ? true
+              : (cue.backgroundTransparent ?? settings.subtitleBackgroundTransparent ?? false),
+          backgroundImage:
+            backgroundMode === "image"
+              ? (cue.backgroundImage !== undefined
+                  ? cue.backgroundImage
+                  : settings.subtitleBackgroundImage)
+              : null,
+          paddingPx: cue.paddingPx ?? settings.subtitlePaddingPx,
+          marginPx: cue.marginPx ?? settings.subtitleMarginPx,
           wrap: true,
         },
-      })) : []),
+      };}) : []),
       ...exportTextOverlays.map((cue) => ({
         cue,
         style: {
