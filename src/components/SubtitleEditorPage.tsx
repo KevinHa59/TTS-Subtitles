@@ -574,6 +574,23 @@ export default function SubtitleEditorPage({
     setSavedPromptDesc("");
   };
 
+  const handleOverwritePrompt = () => {
+    if (!selectedSavedPromptId || !promptDraft.trim()) return;
+    setSavedPrompts((prev) =>
+      prev.map((item) =>
+        item.id === selectedSavedPromptId
+          ? {
+              ...item,
+              name: savedPromptName.trim() || item.name,
+              description: savedPromptDesc.trim(),
+              prompt: promptDraft.trim(),
+              updatedAt: Date.now(),
+            }
+          : item,
+      ),
+    );
+  };
+
   const handleDeleteSavedPrompt = (id: string) => {
     setSavedPrompts((prev) => prev.filter((item) => item.id !== id));
     if (selectedSavedPromptId === id) {
@@ -1809,7 +1826,6 @@ export default function SubtitleEditorPage({
                   value={promptDraft}
                   onChange={(event) => {
                     setPromptDraft(event.target.value);
-                    setSelectedSavedPromptId(null);
                   }}
                   disabled={promptLoading}
                   maxLength={12_000}
@@ -1832,9 +1848,9 @@ export default function SubtitleEditorPage({
                 {/* Form lưu prompt */}
                 <div className="border border-slate-800 bg-slate-950/60 p-3 space-y-2">
                   <div className="text-[11px] font-semibold text-slate-300">
-                    Lưu prompt mới
+                    {selectedSavedPromptId ? "Prompt đã load — chỉnh sửa và lưu đè hoặc lưu mới" : "Lưu prompt mới"}
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-[1fr_1.4fr_auto] gap-2 items-center">
+                  <div className="grid grid-cols-1 sm:grid-cols-[1fr_1.4fr_auto_auto] gap-2 items-center">
                     <input
                       type="text"
                       value={savedPromptName}
@@ -1849,6 +1865,16 @@ export default function SubtitleEditorPage({
                       placeholder="Mô tả ngắn (tuỳ chọn)..."
                       className="border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-600 outline-none focus:border-violet-400"
                     />
+                    {selectedSavedPromptId && (
+                      <button
+                        type="button"
+                        disabled={promptLoading || !promptDraft.trim()}
+                        onClick={handleOverwritePrompt}
+                        className="bg-amber-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-amber-500 disabled:opacity-40 cursor-pointer whitespace-nowrap"
+                      >
+                        Lưu đè
+                      </button>
+                    )}
                     <button
                       type="button"
                       disabled={
@@ -1859,7 +1885,7 @@ export default function SubtitleEditorPage({
                       onClick={handleSavePromptPreset}
                       className="bg-cyan-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-cyan-500 disabled:opacity-40 cursor-pointer whitespace-nowrap"
                     >
-                      Lưu
+                      Lưu mới
                     </button>
                   </div>
                 </div>
@@ -1891,12 +1917,16 @@ export default function SubtitleEditorPage({
                           onClick={() => {
                             setPromptDraft(item.prompt);
                             setSelectedSavedPromptId(item.id);
+                            setSavedPromptName(item.name);
+                            setSavedPromptDesc(item.description ?? "");
                           }}
                           onKeyDown={(e) => {
                             if (e.key === "Enter" || e.key === " ") {
                               e.preventDefault();
                               setPromptDraft(item.prompt);
                               setSelectedSavedPromptId(item.id);
+                              setSavedPromptName(item.name);
+                              setSavedPromptDesc(item.description ?? "");
                             }
                           }}
                           className={`group flex items-start justify-between gap-2 px-3.5 py-2.5 cursor-pointer transition-colors ${
