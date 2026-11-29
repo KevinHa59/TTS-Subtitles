@@ -158,9 +158,11 @@ export default function SubtitleTimelineTrack(props) {
     previewSubtitleCues,
     seekSubtitleTimeline,
     selectedSubtitleCue,
+    selectedSubtitleCues,
     selectedTextOverlay,
     setActiveTextTrackId,
     setSelectedSubtitleCue,
+    setSelectedSubtitleCues,
     setSelectedTextOverlay,
     startSubtitleTimelineDrag,
     subtitleTimelineCursor,
@@ -184,6 +186,10 @@ export default function SubtitleTimelineTrack(props) {
   const [ttsWaveform, setTtsWaveform] = useState({ status: "missing" });
   const [draggingClip, setDraggingClip] = useState(null);
   const [clipPositions, setClipPositions] = useState({});
+  // Marquee selection state: { startX, currentX } | null (coordinates in timeline pixels)
+  const [marquee, setMarquee] = useState(null);
+  // Ref to suppress onClick after a marquee drag (pointer events fire before click)
+  const marqueeDraggedRef = useRef(false);
 
   const ttsMasterAvailable = Boolean(
     job?.masterGeneration?.sizeBytes &&
@@ -393,6 +399,11 @@ export default function SubtitleTimelineTrack(props) {
           }}
           onClick={(event) => {
             if (event.target !== event.currentTarget) return;
+            // Suppress click if a marquee drag just occurred (pointerUp fires before click)
+            if (marqueeDraggedRef.current) {
+              marqueeDraggedRef.current = false;
+              return;
+            }
             setSelectedSubtitleCue(null);
             setSelectedTextOverlay(null);
             const bounds = event.currentTarget.getBoundingClientRect();
@@ -402,6 +413,60 @@ export default function SubtitleTimelineTrack(props) {
             );
             seekSubtitleTimeline(position * subtitleTimelineDuration);
           }}
+          onPointerDown={(event) => {
+            if (event.target !== event.currentTarget) return;
+            event.currentTarget.setPointerCapture(event.pointerId);
+            const bounds = event.currentTarget.getBoundingClientRect();
+            const scrollLeft =
+              subtitleTimelineScrollRef?.current?.scrollLeft ?? 0;
+            const x = event.clientX - bounds.left + scrollLeft;
+            setMarquee({ startX: x, currentX: x });
+            setSelectedSubtitleCue(null);
+            setSelectedTextOverlay(null);
+            setSelectedSubtitleCues?.(new Set());
+          }}
+          onPointerMove={(event) => {
+            if (!marquee) return;
+            const bounds = event.currentTarget.getBoundingClientRect();
+            const scrollLeft =
+              subtitleTimelineScrollRef?.current?.scrollLeft ?? 0;
+            const x = event.clientX - bounds.left + scrollLeft;
+            setMarquee((m) => (m ? { ...m, currentX: x } : null));
+          }}
+          onPointerUp={(event) => {
+            if (!marquee) return;
+            const dragDistance = Math.abs(marquee.currentX - marquee.startX);
+            if (dragDistance > 4 && subtitleTimelineItems?.length > 0) {
+              // Select cues whose time range overlaps the marquee x-span
+              const minX = Math.min(marquee.startX, marquee.currentX);
+              const maxX = Math.max(marquee.startX, marquee.currentX);
+              const minTime =
+                (minX / subtitleTimelineWidth) * subtitleTimelineDuration;
+              const maxTime =
+                (maxX / subtitleTimelineWidth) * subtitleTimelineDuration;
+              const selected = new Set(
+                (subtitleTimelineItems ?? [])
+                  .filter(
+                    ({ cue }) =>
+                      cue.startTime < maxTime && cue.endTime > minTime,
+                  )
+                  .map(({ index }) => index),
+              );
+              if (selected.size > 0) {
+                setSelectedSubtitleCues?.(selected);
+                // Set single selected to first item (lowest index) for style display
+                const firstIndex = Math.min(...selected);
+                setSelectedSubtitleCue(firstIndex);
+                seekSubtitleTimeline(
+                  (previewSubtitleCues ?? [])[firstIndex]?.startTime ?? 0,
+                );
+                // Suppress the subsequent onClick which would clear selection
+                marqueeDraggedRef.current = true;
+              }
+            }
+            setMarquee(null);
+          }}
+          onPointerCancel={() => setMarquee(null)}
         >
           {subtitleTimelineTicks.map((tick) => (
             <span
@@ -418,6 +483,18 @@ export default function SubtitleTimelineTrack(props) {
               left: `${(subtitleTimelineCursor / subtitleTimelineDuration) * subtitleTimelineWidth}px`,
             }}
           />
+          {/* Marquee selection rectangle */}
+          {marquee && (
+            <div
+              className="pointer-events-none absolute z-30 border border-blue-400 bg-blue-400/15"
+              style={{
+                left: `${Math.min(marquee.startX, marquee.currentX)}px`,
+                top: 0,
+                width: `${Math.abs(marquee.currentX - marquee.startX)}px`,
+                height: "100%",
+              }}
+            />
+          )}
           {/* Nền waveform Voice đã tách cho timeline phụ đề đầu tiên (lane 0) */}
           <div
             className="pointer-events-none absolute left-0 top-[5px] z-0 overflow-hidden rounded-md border border-violet-500/25 bg-violet-950/20"
@@ -461,12 +538,14 @@ export default function SubtitleTimelineTrack(props) {
                 onClick={(event) => {
                   event.stopPropagation();
                   setSelectedTextOverlay(null);
+                  setSelectedSubtitleCues?.(new Set());
                   setSelectedSubtitleCue(index);
                   seekSubtitleTimeline(cue.startTime);
                 }}
                 onKeyDown={(event) => {
                   if (event.key === "Enter" || event.key === " ") {
                     event.preventDefault();
+                    setSelectedSubtitleCues?.(new Set());
                     setSelectedSubtitleCue(index);
                     seekSubtitleTimeline(cue.startTime);
                   }
@@ -481,7 +560,7 @@ export default function SubtitleTimelineTrack(props) {
                     "move",
                   );
                 }}
-                className={`absolute z-10 flex h-7 select-none items-center overflow-hidden rounded-md border px-1 text-[9px] text-white shadow-sm ${previewSubtitleCues.length ? "cursor-grab active:cursor-grabbing" : "cursor-pointer"} ${selectedSubtitleCue === index ? "border-amber-200 bg-amber-500/80" : active ? "border-cyan-200 bg-cyan-500/80" : "border-cyan-500/50 bg-cyan-700/70 hover:bg-cyan-600/80"}`}
+                className={`absolute z-10 flex h-7 select-none items-center overflow-hidden rounded-md border px-1 text-[9px] text-white shadow-sm ${previewSubtitleCues.length ? "cursor-grab active:cursor-grabbing" : "cursor-pointer"} ${selectedSubtitleCue === index ? "border-amber-200 bg-amber-500/80" : (selectedSubtitleCues ?? new Set()).has(index) ? "border-yellow-200 bg-yellow-500/70" : active ? "border-cyan-200 bg-cyan-500/80" : "border-cyan-500/50 bg-cyan-700/70 hover:bg-cyan-600/80"}`}
                 style={{
                   left: `${left}px`,
                   top: `${5 + lane * 34}px`,

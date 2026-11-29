@@ -13,6 +13,7 @@ export default function SubtitleOverlayTab(props) {
     resetSelectedSubtitleCueStyle,
     saveSelectedSubtitleCueAsTimelineStyle,
     selectedSubtitleCue,
+    selectedSubtitleCues,
     selectedSubtitleCueFullStyleValue,
     selectedSubtitleCueItem,
     selectedSubtitleCueTextStyleValue,
@@ -25,6 +26,7 @@ export default function SubtitleOverlayTab(props) {
     subtitleTimelineFullStyleValue,
     subtitlesEnabled,
     updateSelectedSubtitleCue,
+    updateSelectedSubtitleCues,
   } = { ...context, ...props };
   const hasCueOverride = hasSubtitleCueStyleOverride(selectedSubtitleCueItem);
   const hasSubtitles =
@@ -35,6 +37,13 @@ export default function SubtitleOverlayTab(props) {
     ? selectedSubtitleCueFullStyleValue
     : subtitleTimelineFullStyleValue;
   const cueEditDisabled = !selectedSubtitleCueItem;
+  // Multi-select: more than 1 cue selected
+  const multiSelectCount = selectedSubtitleCues?.size ?? 0;
+  const isMultiSelect = multiSelectCount > 1;
+  // Route style changes: multi-select applies to all selected cues
+  const handleStyleChange = isMultiSelect
+    ? updateSelectedSubtitleCues
+    : updateSelectedSubtitleCue;
   return (
     <div className="space-y-3 rounded-xl p-2">
       <label className="flex items-center gap-2 text-sm font-semibold text-slate-100">
@@ -57,7 +66,20 @@ export default function SubtitleOverlayTab(props) {
       <div className="space-y-2.5 rounded-lg border border-slate-800 bg-slate-950/50 p-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="text-[11px] text-slate-300">
-            {selectedSubtitleCueItem ? (
+            {isMultiSelect ? (
+              <span className="inline-flex items-center gap-1.5">
+                <span>
+                  Đang chỉnh style cho{" "}
+                  <strong className="text-yellow-300">
+                    {multiSelectCount} câu
+                  </strong>{" "}
+                  được chọn
+                </span>
+                <span className="rounded bg-yellow-500/20 px-1.5 py-0.5 text-[10px] font-medium text-yellow-200">
+                  Multi-select
+                </span>
+              </span>
+            ) : selectedSubtitleCueItem ? (
               <span className="inline-flex items-center gap-1.5">
                 <span>
                   Đang chỉnh style cho câu{" "}
@@ -108,7 +130,7 @@ export default function SubtitleOverlayTab(props) {
               ? selectedSubtitleCueTextStyleValue
               : subtitleTextStyleValue
           }
-          onChange={updateSelectedSubtitleCue}
+          onChange={handleStyleChange}
           fontOptions={subtitleFontOptions}
           minFontSize={12}
           maxFontSize={72}
@@ -132,7 +154,7 @@ export default function SubtitleOverlayTab(props) {
                 ) {
                   patch.backgroundImage = subtitleBackgrounds[0];
                 }
-                updateSelectedSubtitleCue(patch);
+                handleStyleChange(patch);
               }}
               disabled={cueEditDisabled}
               className="min-w-0 rounded-lg border border-slate-700 bg-slate-900 px-2 py-2 text-xs text-slate-100 disabled:cursor-not-allowed disabled:opacity-50"
@@ -149,7 +171,7 @@ export default function SubtitleOverlayTab(props) {
                 type="color"
                 value={activeStyle.backgroundColor}
                 onChange={(event) =>
-                  updateSelectedSubtitleCue({
+                  handleStyleChange({
                     backgroundColor: event.target.value,
                   })
                 }
@@ -187,7 +209,7 @@ export default function SubtitleOverlayTab(props) {
             max="40"
             value={activeStyle.paddingPx}
             onChange={(event) =>
-              updateSelectedSubtitleCue({
+              handleStyleChange({
                 paddingPx: Number(event.target.value),
               })
             }
@@ -207,7 +229,7 @@ export default function SubtitleOverlayTab(props) {
             step="4"
             value={activeStyle.marginPx}
             onChange={(event) =>
-              updateSelectedSubtitleCue({
+              handleStyleChange({
                 marginPx: Number(event.target.value),
               })
             }
@@ -220,7 +242,7 @@ export default function SubtitleOverlayTab(props) {
           <select
             value={activeStyle.position}
             onChange={(event) =>
-              updateSelectedSubtitleCue({
+              handleStyleChange({
                 position: event.target.value,
               })
             }

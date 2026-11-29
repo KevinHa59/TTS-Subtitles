@@ -72,6 +72,9 @@ export default function VideoDubbingTab() {
   const [subtitleCueOverridesByVideoId, setSubtitleCueOverridesByVideoId] =
     useState({});
   const [selectedSubtitleCue, setSelectedSubtitleCue] = useState(null);
+  const [selectedSubtitleCues, setSelectedSubtitleCues] = useState(
+    () => new Set(),
+  ); // Set<number> for multi-select
   const timelineCueClipboardRef = useRef(null);
   const [textOverlays, setTextOverlays] = useState([]);
   const [characterCardCuesByVideoId, setCharacterCardCuesByVideoId] = useState(
@@ -5597,6 +5600,15 @@ export default function VideoDubbingTab() {
       ),
     );
   };
+  // Update all cues in the multi-select set with a partial style patch
+  const updateSelectedSubtitleCues = (patch) => {
+    if (selectedSubtitleCues.size === 0) return;
+    updatePreviewSubtitleCues((cues) =>
+      cues.map((cue, index) =>
+        selectedSubtitleCues.has(index) ? { ...cue, ...patch } : cue,
+      ),
+    );
+  };
   const saveSubtitleAudioCueChanges = (cues) => {
     updatePreviewSubtitleCues(() => cues);
     const content = formatVideoDubbingSrt(cues);
@@ -7253,6 +7265,7 @@ export default function VideoDubbingTab() {
     selectedEndSceneCue,
     selectedEndSceneTextIndex,
     selectedSubtitleCue,
+    selectedSubtitleCues,
     selectedSubtitleCueFullStyleValue,
     selectedSubtitleCueItem,
     selectedSubtitleCueTextStyleValue,
@@ -7280,6 +7293,7 @@ export default function VideoDubbingTab() {
     setPreviewError,
     setSelectedEndSceneTextIndex,
     setSelectedSubtitleCue,
+    setSelectedSubtitleCues,
     setSelectedTextOverlay,
     setSubtitleAudioDrafts,
     setSubtitleAudioFilterOpen,
@@ -7378,6 +7392,7 @@ export default function VideoDubbingTab() {
     updatePreviewSubtitleCues,
     updateSelectedEndSceneStyle,
     updateSelectedSubtitleCue,
+    updateSelectedSubtitleCues,
     updateSelectedTextOverlay,
     updateSubtitleTextStyle,
     uploadOverlayLogo,
@@ -7395,7 +7410,10 @@ export default function VideoDubbingTab() {
         {subtitleBackgroundPickerOpen && (
           <SubtitleBackgroundPickerModal
             setSubtitleBackgroundImage={(image) => {
-              if (selectedSubtitleCueItem) {
+              if (selectedSubtitleCues.size > 1) {
+                // Multi-select: apply background image to all selected cues
+                updateSelectedSubtitleCues({ backgroundImage: image });
+              } else if (selectedSubtitleCueItem) {
                 updateSelectedSubtitleCue({ backgroundImage: image });
               } else {
                 setSubtitleBackgroundImage(image);
