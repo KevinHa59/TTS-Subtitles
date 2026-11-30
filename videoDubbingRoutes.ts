@@ -7,7 +7,10 @@ import { VideoDubbingMediaCoordinator } from "./videoDubbingMedia";
 import { VideoDubbingManager } from "./videoDubbingManager";
 import { VideoDubbingSeparationCoordinator } from "./videoDubbingSeparation";
 import { VideoDubbingPipelineCoordinator } from "./videoDubbingPipeline";
-import { DEFAULT_SUBTITLE_FONT_FAMILIES, getSubtitleFontFaces } from "./videoDubbingFonts";
+import {
+  DEFAULT_SUBTITLE_FONT_FAMILIES,
+  getSubtitleFontFaces,
+} from "./videoDubbingFonts";
 import { VideoDubbingProjects } from "./videoDubbingProjects";
 import { VideoDubbingMasterEditCoordinator } from "./videoDubbingMasterEdit";
 import type { VideoDubbingProject } from "./src/types/videoDubbing";
@@ -40,10 +43,10 @@ function streamVideoDubbingMp4(
     const asciiFileName = downloadFileName
       .replace(/[^\x20-\x7e]/g, "_")
       .replace(/[\\/;"]/g, "_");
-    const encodedFileName = encodeURIComponent(downloadFileName)
-      .replace(/[!'()*]/g, (character) =>
-        `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
-      );
+    const encodedFileName = encodeURIComponent(downloadFileName).replace(
+      /[!'()*]/g,
+      (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
+    );
     res.setHeader(
       "Content-Disposition",
       `attachment; filename="${asciiFileName}"; filename*=UTF-8''${encodedFileName}`,
@@ -139,13 +142,18 @@ export function createVideoDubbingRouter(
     jobsDirectory: projects?.getProjectJobsDirectory(project.id) ?? undefined,
   });
 
-  const ensureProjectLogo = async (inputProject: NonNullable<Awaited<ReturnType<VideoDubbingProjects["get"]>>>) => {
+  const ensureProjectLogo = async (
+    inputProject: NonNullable<Awaited<ReturnType<VideoDubbingProjects["get"]>>>,
+  ) => {
     if (!projects) return inputProject;
     let project = inputProject;
     const assetsDirectory = projects.getProjectAssetsDirectory(project.id)!;
     let fileName = project.logoFileName;
     let sharedPath = fileName ? path.join(assetsDirectory, fileName) : null;
-    if (sharedPath && (!fs.existsSync(sharedPath) || fs.statSync(sharedPath).size <= 0)) {
+    if (
+      sharedPath &&
+      (!fs.existsSync(sharedPath) || fs.statSync(sharedPath).size <= 0)
+    ) {
       fileName = undefined;
       sharedPath = null;
     }
@@ -153,9 +161,16 @@ export function createVideoDubbingRouter(
     if (!fileName) {
       const sourceJob = project.jobIds
         .map((jobId) => ({ jobId, job: videoDubbingManager.getJob(jobId) }))
-        .find(({ job }) => Boolean(job?.overlaySettings?.logoFileName && videoDubbingManager.getOverlayLogoPath(job.id)));
+        .find(({ job }) =>
+          Boolean(
+            job?.overlaySettings?.logoFileName &&
+            videoDubbingManager.getOverlayLogoPath(job.id),
+          ),
+        );
       const legacyFileName = sourceJob?.job?.overlaySettings?.logoFileName;
-      const sourcePath = sourceJob?.job ? videoDubbingManager.getOverlayLogoPath(sourceJob.job.id) : null;
+      const sourcePath = sourceJob?.job
+        ? videoDubbingManager.getOverlayLogoPath(sourceJob.job.id)
+        : null;
       if (legacyFileName && sourcePath) {
         await fs.promises.mkdir(assetsDirectory, { recursive: true });
         const targetPath = path.join(assetsDirectory, legacyFileName);
@@ -169,7 +184,8 @@ export function createVideoDubbingRouter(
 
     if (fileName) {
       for (const jobId of project.jobIds) {
-        if (videoDubbingManager.getJob(jobId)) videoDubbingManager.setSharedOverlayLogo(jobId, fileName);
+        if (videoDubbingManager.getJob(jobId))
+          videoDubbingManager.setSharedOverlayLogo(jobId, fileName);
       }
     }
     return project;
@@ -181,7 +197,9 @@ export function createVideoDubbingRouter(
       next();
     } catch (error) {
       console.error("[VideoDubbing] Không thể khôi phục job:", error);
-      res.status(500).json({ error: "Không thể khôi phục dữ liệu Video Dubbing." });
+      res
+        .status(500)
+        .json({ error: "Không thể khôi phục dữ liệu Video Dubbing." });
     }
   });
 
@@ -197,15 +215,10 @@ export function createVideoDubbingRouter(
         withFileTypes: true,
       });
       const backgrounds = names
-        .filter(
-          (entry) =>
-            entry.isFile() && /\.(png|webp)$/i.test(entry.name),
-        )
+        .filter((entry) => entry.isFile() && /\.(png|webp)$/i.test(entry.name))
         .map((entry) => entry.name)
         .filter((name) => /-left\.(png|webp)$/i.test(name))
-        .map((name) =>
-          name.replace(/\.(png|webp)$/i, "").replace(/-left$/, ""),
-        )
+        .map((name) => name.replace(/\.(png|webp)$/i, "").replace(/-left$/, ""))
         .filter(
           (base) =>
             names.some(
@@ -225,10 +238,12 @@ export function createVideoDubbingRouter(
 
   router.get("/fonts", (_req: Request, res: Response) => {
     const faces = getSubtitleFontFaces();
-    const families = Array.from(new Set([
-      ...DEFAULT_SUBTITLE_FONT_FAMILIES,
-      ...faces.map((face) => face.family),
-    ])).sort((a, b) => a.localeCompare(b, "vi", { sensitivity: "base" }));
+    const families = Array.from(
+      new Set([
+        ...DEFAULT_SUBTITLE_FONT_FAMILIES,
+        ...faces.map((face) => face.family),
+      ]),
+    ).sort((a, b) => a.localeCompare(b, "vi", { sensitivity: "base" }));
     res.setHeader("Cache-Control", "no-store");
     return res.json({ families, faces });
   });
@@ -250,75 +265,143 @@ export function createVideoDubbingRouter(
       return res.json({ success: true, jobs });
     } catch (error) {
       console.error("[VideoDubbing] Không thể liệt kê job:", error);
-      return res.status(500).json({ error: "Không thể tải lịch sử Video Dubbing." });
+      return res
+        .status(500)
+        .json({ error: "Không thể tải lịch sử Video Dubbing." });
     }
   });
 
   router.get("/projects", async (_req: Request, res: Response) => {
-    if (!projects) return res.status(501).json({ error: "Project chưa được cấu hình." });
-    try { return res.json({ success: true, projects: (await projects.list()).map(withProjectLocation) }); }
-    catch (error) { console.error("[VideoDubbing] Không thể tải project:", error); return res.status(500).json({ error: "Không thể tải danh sách project." }); }
-  });
-
-  router.post("/projects/:projectId/open-folder", async (req: Request, res: Response) => {
-    if (!projects) return res.status(501).json({ error: "Project chưa được cấu hình." });
+    if (!projects)
+      return res.status(501).json({ error: "Project chưa được cấu hình." });
     try {
-      if (!await projects.get(req.params.projectId)) {
-        return res.status(404).json({ error: "Không tìm thấy project." });
-      }
-      projects.openProjectFolder(req.params.projectId);
-      return res.json({ success: true });
-    } catch (error) {
-      return res.status(404).json({
-        error: error instanceof Error ? error.message : "Không thể mở thư mục project.",
+      return res.json({
+        success: true,
+        projects: (await projects.list()).map(withProjectLocation),
       });
+    } catch (error) {
+      console.error("[VideoDubbing] Không thể tải project:", error);
+      return res
+        .status(500)
+        .json({ error: "Không thể tải danh sách project." });
     }
   });
 
+  router.post(
+    "/projects/:projectId/open-folder",
+    async (req: Request, res: Response) => {
+      if (!projects)
+        return res.status(501).json({ error: "Project chưa được cấu hình." });
+      try {
+        if (!(await projects.get(req.params.projectId))) {
+          return res.status(404).json({ error: "Không tìm thấy project." });
+        }
+        projects.openProjectFolder(req.params.projectId);
+        return res.json({ success: true });
+      } catch (error) {
+        return res.status(404).json({
+          error:
+            error instanceof Error
+              ? error.message
+              : "Không thể mở thư mục project.",
+        });
+      }
+    },
+  );
+
   router.post("/projects", async (req: Request, res: Response) => {
-    if (!projects) return res.status(501).json({ error: "Project chưa được cấu hình." });
-    try { return res.status(201).json({ success: true, project: withProjectLocation(await projects.create(req.body?.name)) }); }
-    catch (error) { return res.status(400).json({ error: error instanceof Error ? error.message : "Không thể tạo project." }); }
+    if (!projects)
+      return res.status(501).json({ error: "Project chưa được cấu hình." });
+    try {
+      return res
+        .status(201)
+        .json({
+          success: true,
+          project: withProjectLocation(await projects.create(req.body?.name)),
+        });
+    } catch (error) {
+      return res
+        .status(400)
+        .json({
+          error:
+            error instanceof Error ? error.message : "Không thể tạo project.",
+        });
+    }
   });
 
   router.get("/projects/:projectId", async (req: Request, res: Response) => {
-    if (!projects) return res.status(501).json({ error: "Project chưa được cấu hình." });
+    if (!projects)
+      return res.status(501).json({ error: "Project chưa được cấu hình." });
     let project = await projects.get(req.params.projectId);
     if (project) {
       try {
         const jobsDirectory = projects.getProjectJobsDirectory(project.id)!;
         for (const jobId of project.jobIds) {
-          if (!projectJobIsBusy(jobId)) await videoDubbingManager.moveJobToProject(jobId, jobsDirectory);
+          if (!projectJobIsBusy(jobId))
+            await videoDubbingManager.moveJobToProject(jobId, jobsDirectory);
         }
         project = await ensureProjectLogo(project);
       } catch (error) {
-        console.error("[VideoDubbing] Không thể chuyển job cũ vào project:", error);
-        return res.status(500).json({ error: "Không thể sắp xếp dữ liệu job vào thư mục project." });
+        console.error(
+          "[VideoDubbing] Không thể chuyển job cũ vào project:",
+          error,
+        );
+        return res
+          .status(500)
+          .json({
+            error: "Không thể sắp xếp dữ liệu job vào thư mục project.",
+          });
       }
     }
-    return project ? res.json({ success: true, project: withProjectLocation(project) }) : res.status(404).json({ error: "Không tìm thấy project." });
+    return project
+      ? res.json({ success: true, project: withProjectLocation(project) })
+      : res.status(404).json({ error: "Không tìm thấy project." });
   });
 
   router.put("/projects/:projectId", async (req: Request, res: Response) => {
-    if (!projects) return res.status(501).json({ error: "Project chưa được cấu hình." });
+    if (!projects)
+      return res.status(501).json({ error: "Project chưa được cấu hình." });
     try {
       const current = await projects.get(req.params.projectId);
-      if (!current) return res.status(404).json({ error: "Không tìm thấy project." });
+      if (!current)
+        return res.status(404).json({ error: "Không tìm thấy project." });
       const requestedJobIds = req.body?.jobIds;
-      if (Array.isArray(requestedJobIds) && requestedJobIds.some((id: unknown) => typeof id !== "string" || !videoDubbingManager.getJob(id))) return res.status(400).json({ error: "Project chỉ có thể tham gia job còn tồn tại." });
-      const jobIds = Array.isArray(requestedJobIds) ? requestedJobIds as string[] : current.jobIds;
+      if (
+        Array.isArray(requestedJobIds) &&
+        requestedJobIds.some(
+          (id: unknown) =>
+            typeof id !== "string" || !videoDubbingManager.getJob(id),
+        )
+      )
+        return res
+          .status(400)
+          .json({ error: "Project chỉ có thể tham gia job còn tồn tại." });
+      const jobIds = Array.isArray(requestedJobIds)
+        ? (requestedJobIds as string[])
+        : current.jobIds;
       if (req.body?.name !== undefined && jobIds.some(projectJobIsBusy)) {
-        return res.status(409).json({ error: "Hãy chờ các tác vụ của project hoàn tất trước khi đổi tên thư mục." });
+        return res
+          .status(409)
+          .json({
+            error:
+              "Hãy chờ các tác vụ của project hoàn tất trước khi đổi tên thư mục.",
+          });
       }
       for (const jobId of jobIds) {
         if (!current.jobIds.includes(jobId) && projectJobIsBusy(jobId)) {
-          return res.status(409).json({ error: "Không thể chuyển job khi video đang được tải lên hoặc xử lý." });
+          return res
+            .status(409)
+            .json({
+              error:
+                "Không thể chuyển job khi video đang được tải lên hoặc xử lý.",
+            });
         }
       }
       const oldDirectory = projects.getProjectDirectory(current.id)!;
       let project = await projects.update(req.params.projectId, req.body);
       const newDirectory = projects.getProjectDirectory(project.id)!;
-      if (oldDirectory !== newDirectory) videoDubbingManager.relocateProjectJobs(oldDirectory, newDirectory);
+      if (oldDirectory !== newDirectory)
+        videoDubbingManager.relocateProjectJobs(oldDirectory, newDirectory);
       const jobsDirectory = projects.getProjectJobsDirectory(project.id)!;
       for (const jobId of jobIds) {
         if (!projectJobIsBusy(jobId)) {
@@ -329,49 +412,96 @@ export function createVideoDubbingRouter(
       return res.json({ success: true, project: withProjectLocation(project) });
     } catch (error) {
       console.error("[VideoDubbing] Lỗi lưu project:", error);
-      return res.status(400).json({ error: error instanceof Error ? error.message : "Không thể lưu project." });
+      return res
+        .status(400)
+        .json({
+          error:
+            error instanceof Error ? error.message : "Không thể lưu project.",
+        });
     }
   });
 
-  router.put("/projects/:projectId/logo", async (req: Request, res: Response) => {
-    if (!projects || !mediaCoordinator) return res.status(501).json({ error: "Logo project chưa được cấu hình." });
-    try {
-      let project = await projects.get(req.params.projectId);
-      if (!project) return res.status(404).json({ error: "Không tìm thấy project." });
-      if (!req.is("application/octet-stream")) {
-        return res.status(415).json({ error: "Logo phải được gửi dưới dạng luồng application/octet-stream." });
-      }
-      if (project.jobIds.some(projectJobIsBusy)) {
-        return res.status(409).json({ error: "Hãy chờ các tác vụ của project hoàn tất trước khi thay logo." });
-      }
-      const previousFileName = project.logoFileName;
-      const assetsDirectory = projects.getProjectAssetsDirectory(project.id)!;
-      const fileName = await mediaCoordinator.uploadProjectLogo(assetsDirectory, req, req.query.extension);
-      project = await projects.update(project.id, { logoFileName: fileName });
-      project = await ensureProjectLogo(project);
-      for (const jobId of project.jobIds) {
-        if (videoDubbingManager.getJob(jobId)) {
-          videoDubbingManager.setSharedOverlayLogo(jobId, fileName, true);
+  router.put(
+    "/projects/:projectId/logo",
+    async (req: Request, res: Response) => {
+      if (!projects || !mediaCoordinator)
+        return res
+          .status(501)
+          .json({ error: "Logo project chưa được cấu hình." });
+      try {
+        let project = await projects.get(req.params.projectId);
+        if (!project)
+          return res.status(404).json({ error: "Không tìm thấy project." });
+        if (!req.is("application/octet-stream")) {
+          return res
+            .status(415)
+            .json({
+              error:
+                "Logo phải được gửi dưới dạng luồng application/octet-stream.",
+            });
         }
+        if (project.jobIds.some(projectJobIsBusy)) {
+          return res
+            .status(409)
+            .json({
+              error:
+                "Hãy chờ các tác vụ của project hoàn tất trước khi thay logo.",
+            });
+        }
+        const previousFileName = project.logoFileName;
+        const assetsDirectory = projects.getProjectAssetsDirectory(project.id)!;
+        const fileName = await mediaCoordinator.uploadProjectLogo(
+          assetsDirectory,
+          req,
+          req.query.extension,
+        );
+        project = await projects.update(project.id, { logoFileName: fileName });
+        project = await ensureProjectLogo(project);
+        for (const jobId of project.jobIds) {
+          if (videoDubbingManager.getJob(jobId)) {
+            videoDubbingManager.setSharedOverlayLogo(jobId, fileName, true);
+          }
+        }
+        if (previousFileName && previousFileName !== fileName) {
+          await fs.promises.rm(path.join(assetsDirectory, previousFileName), {
+            force: true,
+          });
+        }
+        return res.json({
+          success: true,
+          project: withProjectLocation(project),
+          job: project.activeJobId
+            ? videoDubbingManager.getJob(project.activeJobId)
+            : null,
+        });
+      } catch (error) {
+        const message =
+          error instanceof Error
+            ? error.message
+            : "Không thể tải logo project lên.";
+        console.error("[VideoDubbing] Lỗi tải logo project:", error);
+        if (!res.headersSent && !req.destroyed)
+          return res
+            .status(message.includes("Không tìm thấy") ? 404 : 400)
+            .json({ error: message });
       }
-      if (previousFileName && previousFileName !== fileName) {
-        await fs.promises.rm(path.join(assetsDirectory, previousFileName), { force: true });
-      }
-      return res.json({ success: true, project: withProjectLocation(project), job: project.activeJobId ? videoDubbingManager.getJob(project.activeJobId) : null });
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "Không thể tải logo project lên.";
-      console.error("[VideoDubbing] Lỗi tải logo project:", error);
-      if (!res.headersSent && !req.destroyed) return res.status(message.includes("Không tìm thấy") ? 404 : 400).json({ error: message });
-    }
-  });
+    },
+  );
 
   router.delete("/projects/:projectId", async (req: Request, res: Response) => {
-    if (!projects) return res.status(501).json({ error: "Project chưa được cấu hình." });
+    if (!projects)
+      return res.status(501).json({ error: "Project chưa được cấu hình." });
     try {
       const project = await projects.get(req.params.projectId);
-      if (!project) return res.status(404).json({ error: "Không tìm thấy project." });
+      if (!project)
+        return res.status(404).json({ error: "Không tìm thấy project." });
       const projectDirectory = projects.getProjectDirectory(project.id)!;
-      const jobIds = [...new Set([...project.jobIds, ...videoDubbingManager.getJobIdsUnderDirectory(projectDirectory)])];
+      const jobIds = [
+        ...new Set([
+          ...project.jobIds,
+          ...videoDubbingManager.getJobIdsUnderDirectory(projectDirectory),
+        ]),
+      ];
       for (const jobId of jobIds) {
         await pipelineCoordinator?.cancel(jobId);
         await separationCoordinator?.cancel(jobId);
@@ -379,11 +509,21 @@ export function createVideoDubbingRouter(
         await masterCoordinator?.cancel(jobId);
       }
       for (const jobId of jobIds) {
-        if (!project.jobIds.includes(jobId)) await videoDubbingManager.deleteJob(jobId);
+        if (!project.jobIds.includes(jobId))
+          await videoDubbingManager.deleteJob(jobId);
       }
-      const deleted = await projects.delete(req.params.projectId, (jobId) => videoDubbingManager.deleteJob(jobId));
-      return deleted ? res.json({ success: true }) : res.status(404).json({ error: "Không tìm thấy project." });
-    } catch (error) { console.error("[VideoDubbing] Lỗi xóa project:", error); return res.status(500).json({ error: "Không thể xóa toàn bộ dữ liệu project." }); }
+      const deleted = await projects.delete(req.params.projectId, (jobId) =>
+        videoDubbingManager.deleteJob(jobId),
+      );
+      return deleted
+        ? res.json({ success: true })
+        : res.status(404).json({ error: "Không tìm thấy project." });
+    } catch (error) {
+      console.error("[VideoDubbing] Lỗi xóa project:", error);
+      return res
+        .status(500)
+        .json({ error: "Không thể xóa toàn bộ dữ liệu project." });
+    }
   });
 
   router.post("/jobs", async (req: Request, res: Response) => {
@@ -392,17 +532,35 @@ export function createVideoDubbingRouter(
       let projectJobsDirectory: string | undefined;
       if (projectId !== undefined) {
         let project = await projects?.get(String(projectId));
-        if (!project || !projects) return res.status(404).json({ error: "Không tìm thấy project để lưu video." });
-        projectJobsDirectory = projects.getProjectJobsDirectory(project.id) || undefined;
-        const job = videoDubbingManager.createJob(fileName, Number(sizeBytes), projectJobsDirectory);
+        if (!project || !projects)
+          return res
+            .status(404)
+            .json({ error: "Không tìm thấy project để lưu video." });
+        projectJobsDirectory =
+          projects.getProjectJobsDirectory(project.id) || undefined;
+        const job = videoDubbingManager.createJob(
+          fileName,
+          Number(sizeBytes),
+          projectJobsDirectory,
+        );
         project = await projects.update(project.id, {
           jobIds: [...new Set([...project.jobIds, job.id])],
           activeJobId: project.activeJobId || job.id,
         });
         project = await ensureProjectLogo(project);
-        return res.status(201).json({ success: true, job: videoDubbingManager.getJob(job.id), project });
+        return res
+          .status(201)
+          .json({
+            success: true,
+            job: videoDubbingManager.getJob(job.id),
+            project,
+          });
       }
-      const job = videoDubbingManager.createJob(fileName, Number(sizeBytes), projectJobsDirectory);
+      const job = videoDubbingManager.createJob(
+        fileName,
+        Number(sizeBytes),
+        projectJobsDirectory,
+      );
       res.status(201).json({ success: true, job });
     } catch (error) {
       const message =
@@ -417,7 +575,9 @@ export function createVideoDubbingRouter(
       return res.status(400).json({ error: "ID job video không hợp lệ." });
     }
     if (!videoDubbingManager.getJob(jobId)) {
-      return res.status(404).json({ error: "Không tìm thấy job Video Dubbing." });
+      return res
+        .status(404)
+        .json({ error: "Không tìm thấy job Video Dubbing." });
     }
     if (!req.is("application/octet-stream")) {
       return res.status(415).json({
@@ -454,10 +614,15 @@ export function createVideoDubbingRouter(
     }
     const job = videoDubbingManager.getJob(req.params.jobId);
     if (!job) {
-      return res.status(404).json({ error: "Không tìm thấy job Video Dubbing." });
+      return res
+        .status(404)
+        .json({ error: "Không tìm thấy job Video Dubbing." });
     }
     masterCoordinator?.refresh(req.params.jobId);
-    res.json({ success: true, job: videoDubbingManager.getJob(req.params.jobId) });
+    res.json({
+      success: true,
+      job: videoDubbingManager.getJob(req.params.jobId),
+    });
   });
 
   router.get("/jobs/:jobId/auto-pipeline", (req: Request, res: Response) => {
@@ -466,7 +631,9 @@ export function createVideoDubbingRouter(
     }
     const job = videoDubbingManager.getJob(req.params.jobId);
     if (!job) {
-      return res.status(404).json({ error: "Không tìm thấy job Video Dubbing." });
+      return res
+        .status(404)
+        .json({ error: "Không tìm thấy job Video Dubbing." });
     }
     return res.json({
       success: true,
@@ -475,91 +642,128 @@ export function createVideoDubbingRouter(
     });
   });
 
-  router.put("/jobs/:jobId/auto-pipeline/config", (req: Request, res: Response) => {
-    if (!pipelineCoordinator) {
-      return res.status(501).json({ error: "Auto Pipeline chưa được cấu hình." });
-    }
-    if (!videoDubbingManager.isValidJobId(req.params.jobId)) {
-      return res.status(400).json({ error: "ID job video không hợp lệ." });
-    }
-    if (!videoDubbingManager.getJob(req.params.jobId)) {
-      return res.status(404).json({ error: "Không tìm thấy job Video Dubbing." });
-    }
-    try {
-      const config = pipelineCoordinator.configure(req.params.jobId, req.body);
-      return res.json({ success: true, config });
-    } catch (error) {
-      const message =
-        error instanceof Error ? error.message : "Không thể lưu cấu hình Auto Pipeline.";
-      return res.status(400).json({ error: message });
-    }
-  });
-
-  router.post("/jobs/:jobId/auto-pipeline", async (req: Request, res: Response) => {
-    if (!pipelineCoordinator) {
-      return res.status(501).json({ error: "Auto Pipeline chưa được cấu hình." });
-    }
-    if (!videoDubbingManager.isValidJobId(req.params.jobId)) {
-      return res.status(400).json({ error: "ID job video không hợp lệ." });
-    }
-    if (!videoDubbingManager.getJob(req.params.jobId)) {
-      return res.status(404).json({ error: "Không tìm thấy job Video Dubbing." });
-    }
-    try {
-      const state = await pipelineCoordinator.start(req.params.jobId, req.body);
-      return res.status(202).json({ success: true, state });
-    } catch (error) {
-      const message =
-        error instanceof Error ? error.message : "Không thể bắt đầu Auto Pipeline.";
-      const unavailable =
-        message.includes("chưa sẵn sàng") ||
-        message.includes("chưa được cấu hình") ||
-        message.includes("không khả dụng");
-      return res.status(unavailable ? 503 : 400).json({ error: message });
-    }
-  });
-
-  router.post("/jobs/:jobId/auto-pipeline/tts", async (req: Request, res: Response) => {
-    if (!pipelineCoordinator) {
-      return res.status(501).json({ error: "Tạo TTS chưa được cấu hình." });
-    }
-    if (!videoDubbingManager.isValidJobId(req.params.jobId)) {
-      return res.status(400).json({ error: "ID job video không hợp lệ." });
-    }
-    if (!videoDubbingManager.getJob(req.params.jobId)) {
-      return res.status(404).json({ error: "Không tìm thấy job Video Dubbing." });
-    }
-    try {
-      const state = await pipelineCoordinator.startTts(req.params.jobId, req.body);
-      return res.status(202).json({ success: true, state });
-    } catch (error) {
-      const message =
-        error instanceof Error ? error.message : "Không thể bắt đầu tạo TTS.";
-      const unavailable =
-        message.includes("chưa sẵn sàng") ||
-        message.includes("chưa được cấu hình") ||
-        message.includes("không khả dụng");
-      return res.status(unavailable ? 503 : 400).json({ error: message });
-    }
-  });
-
-  router.post(
-    "/jobs/:jobId/auto-pipeline/cancel",
-    async (req: Request, res: Response) => {
+  router.put(
+    "/jobs/:jobId/auto-pipeline/config",
+    (req: Request, res: Response) => {
       if (!pipelineCoordinator) {
-        return res.status(501).json({ error: "Auto Pipeline chưa được cấu hình." });
+        return res
+          .status(501)
+          .json({ error: "Auto Pipeline chưa được cấu hình." });
       }
       if (!videoDubbingManager.isValidJobId(req.params.jobId)) {
         return res.status(400).json({ error: "ID job video không hợp lệ." });
       }
       if (!videoDubbingManager.getJob(req.params.jobId)) {
-        return res.status(404).json({ error: "Không tìm thấy job Video Dubbing." });
+        return res
+          .status(404)
+          .json({ error: "Không tìm thấy job Video Dubbing." });
+      }
+      try {
+        const config = pipelineCoordinator.configure(
+          req.params.jobId,
+          req.body,
+        );
+        return res.json({ success: true, config });
+      } catch (error) {
+        const message =
+          error instanceof Error
+            ? error.message
+            : "Không thể lưu cấu hình Auto Pipeline.";
+        return res.status(400).json({ error: message });
+      }
+    },
+  );
+
+  router.post(
+    "/jobs/:jobId/auto-pipeline",
+    async (req: Request, res: Response) => {
+      if (!pipelineCoordinator) {
+        return res
+          .status(501)
+          .json({ error: "Auto Pipeline chưa được cấu hình." });
+      }
+      if (!videoDubbingManager.isValidJobId(req.params.jobId)) {
+        return res.status(400).json({ error: "ID job video không hợp lệ." });
+      }
+      if (!videoDubbingManager.getJob(req.params.jobId)) {
+        return res
+          .status(404)
+          .json({ error: "Không tìm thấy job Video Dubbing." });
+      }
+      try {
+        const state = await pipelineCoordinator.start(
+          req.params.jobId,
+          req.body,
+        );
+        return res.status(202).json({ success: true, state });
+      } catch (error) {
+        const message =
+          error instanceof Error
+            ? error.message
+            : "Không thể bắt đầu Auto Pipeline.";
+        const unavailable =
+          message.includes("chưa sẵn sàng") ||
+          message.includes("chưa được cấu hình") ||
+          message.includes("không khả dụng");
+        return res.status(unavailable ? 503 : 400).json({ error: message });
+      }
+    },
+  );
+
+  router.post(
+    "/jobs/:jobId/auto-pipeline/tts",
+    async (req: Request, res: Response) => {
+      if (!pipelineCoordinator) {
+        return res.status(501).json({ error: "Tạo TTS chưa được cấu hình." });
+      }
+      if (!videoDubbingManager.isValidJobId(req.params.jobId)) {
+        return res.status(400).json({ error: "ID job video không hợp lệ." });
+      }
+      if (!videoDubbingManager.getJob(req.params.jobId)) {
+        return res
+          .status(404)
+          .json({ error: "Không tìm thấy job Video Dubbing." });
+      }
+      try {
+        const state = await pipelineCoordinator.startTts(
+          req.params.jobId,
+          req.body,
+        );
+        return res.status(202).json({ success: true, state });
+      } catch (error) {
+        const message =
+          error instanceof Error ? error.message : "Không thể bắt đầu tạo TTS.";
+        const unavailable =
+          message.includes("chưa sẵn sàng") ||
+          message.includes("chưa được cấu hình") ||
+          message.includes("không khả dụng");
+        return res.status(unavailable ? 503 : 400).json({ error: message });
+      }
+    },
+  );
+
+  router.post(
+    "/jobs/:jobId/auto-pipeline/cancel",
+    async (req: Request, res: Response) => {
+      if (!pipelineCoordinator) {
+        return res
+          .status(501)
+          .json({ error: "Auto Pipeline chưa được cấu hình." });
+      }
+      if (!videoDubbingManager.isValidJobId(req.params.jobId)) {
+        return res.status(400).json({ error: "ID job video không hợp lệ." });
+      }
+      if (!videoDubbingManager.getJob(req.params.jobId)) {
+        return res
+          .status(404)
+          .json({ error: "Không tìm thấy job Video Dubbing." });
       }
       try {
         await pipelineCoordinator.cancel(req.params.jobId);
         return res.json({
           success: true,
-          state: videoDubbingManager.getJob(req.params.jobId)?.autoPipeline || null,
+          state:
+            videoDubbingManager.getJob(req.params.jobId)?.autoPipeline || null,
         });
       } catch (error) {
         console.error("[VideoDubbing] Lỗi khi hủy Auto Pipeline:", error);
@@ -570,8 +774,11 @@ export function createVideoDubbingRouter(
 
   router.use("/jobs/:jobId", (req: Request, res: Response, next) => {
     const jobId = req.params.jobId;
-    const mutating = req.method === "POST" || req.method === "PUT" ||
-      req.method === "PATCH" || req.method === "DELETE";
+    const mutating =
+      req.method === "POST" ||
+      req.method === "PUT" ||
+      req.method === "PATCH" ||
+      req.method === "DELETE";
     const autoPipelineRoute = req.path.startsWith("/auto-pipeline");
     const jobLifecycleRoute = req.path === "/cancel" || req.method === "DELETE";
     if (
@@ -581,7 +788,8 @@ export function createVideoDubbingRouter(
       pipelineIsBusy(jobId)
     ) {
       return res.status(409).json({
-        error: "Auto Pipeline đang chạy. Hãy hủy pipeline trước khi chạy thao tác thủ công.",
+        error:
+          "Auto Pipeline đang chạy. Hãy hủy pipeline trước khi chạy thao tác thủ công.",
       });
     }
     return next();
@@ -624,13 +832,17 @@ export function createVideoDubbingRouter(
 
   router.post("/jobs/:jobId/master", (req: Request, res: Response) => {
     if (!masterCoordinator) {
-      return res.status(501).json({ error: "Tạo TTS Master chưa được cấu hình." });
+      return res
+        .status(501)
+        .json({ error: "Tạo TTS Master chưa được cấu hình." });
     }
     if (!videoDubbingManager.isValidJobId(req.params.jobId)) {
       return res.status(400).json({ error: "ID job video không hợp lệ." });
     }
     if (!videoDubbingManager.getJob(req.params.jobId)) {
-      return res.status(404).json({ error: "Không tìm thấy job Video Dubbing." });
+      return res
+        .status(404)
+        .json({ error: "Không tìm thấy job Video Dubbing." });
     }
     const currentJob = videoDubbingManager.getJob(req.params.jobId);
     if (
@@ -638,34 +850,38 @@ export function createVideoDubbingRouter(
       currentJob?.separation?.status === "processing"
     ) {
       return res.status(409).json({
-        error: "Hãy đợi tác vụ media hoặc tách audio của job hoàn tất trước khi tạo TTS Master.",
+        error:
+          "Hãy đợi tác vụ media hoặc tách audio của job hoàn tất trước khi tạo TTS Master.",
       });
     }
     try {
-      const masterGeneration = masterCoordinator.start(req.params.jobId, req.body);
+      const masterGeneration = masterCoordinator.start(
+        req.params.jobId,
+        req.body,
+      );
       return res.status(202).json({ success: true, masterGeneration });
     } catch (error) {
       const message =
         error instanceof Error ? error.message : "Không thể tạo TTS Master.";
       const status =
-        error &&
-        typeof error === "object" &&
-        "code" in error
-          ? 500
-          : 400;
+        error && typeof error === "object" && "code" in error ? 500 : 400;
       return res.status(status).json({ error: message });
     }
   });
 
   router.get("/jobs/:jobId/subtitle-audio", (req: Request, res: Response) => {
     if (!masterCoordinator) {
-      return res.status(501).json({ error: "Audio từng câu chưa được cấu hình." });
+      return res
+        .status(501)
+        .json({ error: "Audio từng câu chưa được cấu hình." });
     }
     if (!videoDubbingManager.isValidJobId(req.params.jobId)) {
       return res.status(400).json({ error: "ID job video không hợp lệ." });
     }
     if (!videoDubbingManager.getJob(req.params.jobId)) {
-      return res.status(404).json({ error: "Không tìm thấy job Video Dubbing." });
+      return res
+        .status(404)
+        .json({ error: "Không tìm thấy job Video Dubbing." });
     }
     try {
       return res.json({
@@ -674,20 +890,27 @@ export function createVideoDubbingRouter(
       });
     } catch (error) {
       return res.status(500).json({
-        error: error instanceof Error ? error.message : "Không đọc được audio từng câu.",
+        error:
+          error instanceof Error
+            ? error.message
+            : "Không đọc được audio từng câu.",
       });
     }
   });
 
   router.put("/jobs/:jobId/subtitle-audio", (req: Request, res: Response) => {
     if (!masterCoordinator) {
-      return res.status(501).json({ error: "Audio từng câu chưa được cấu hình." });
+      return res
+        .status(501)
+        .json({ error: "Audio từng câu chưa được cấu hình." });
     }
     if (!videoDubbingManager.isValidJobId(req.params.jobId)) {
       return res.status(400).json({ error: "ID job video không hợp lệ." });
     }
     if (!videoDubbingManager.getJob(req.params.jobId)) {
-      return res.status(404).json({ error: "Không tìm thấy job Video Dubbing." });
+      return res
+        .status(404)
+        .json({ error: "Không tìm thấy job Video Dubbing." });
     }
     try {
       return res.json({
@@ -699,7 +922,10 @@ export function createVideoDubbingRouter(
       });
     } catch (error) {
       return res.status(400).json({
-        error: error instanceof Error ? error.message : "Không lưu được danh sách phụ đề.",
+        error:
+          error instanceof Error
+            ? error.message
+            : "Không lưu được danh sách phụ đề.",
       });
     }
   });
@@ -708,24 +934,33 @@ export function createVideoDubbingRouter(
     "/jobs/:jobId/subtitle-audio/:cueId/regenerate",
     async (req: Request, res: Response) => {
       if (!masterCoordinator) {
-        return res.status(501).json({ error: "Audio từng câu chưa được cấu hình." });
+        return res
+          .status(501)
+          .json({ error: "Audio từng câu chưa được cấu hình." });
       }
       if (!videoDubbingManager.isValidJobId(req.params.jobId)) {
         return res.status(400).json({ error: "ID job video không hợp lệ." });
       }
       if (!videoDubbingManager.getJob(req.params.jobId)) {
-        return res.status(404).json({ error: "Không tìm thấy job Video Dubbing." });
+        return res
+          .status(404)
+          .json({ error: "Không tìm thấy job Video Dubbing." });
       }
       if (
         mediaCoordinator?.isBusy(req.params.jobId) ||
-        videoDubbingManager.getJob(req.params.jobId)?.separation?.status === "processing"
+        videoDubbingManager.getJob(req.params.jobId)?.separation?.status ===
+          "processing"
       ) {
         return res.status(409).json({
-          error: "Hãy đợi tác vụ media hoặc tách audio hoàn tất trước khi tạo lại câu TTS.",
+          error:
+            "Hãy đợi tác vụ media hoặc tách audio hoàn tất trước khi tạo lại câu TTS.",
         });
       }
-      if (!Array.isArray(req.body?.items) || req.body.items.length !== 1 ||
-          req.body.items[0]?.id !== req.params.cueId) {
+      if (
+        !Array.isArray(req.body?.items) ||
+        req.body.items.length !== 1 ||
+        req.body.items[0]?.id !== req.params.cueId
+      ) {
         return res.status(400).json({ error: "ID câu phụ đề không khớp." });
       }
       try {
@@ -736,7 +971,10 @@ export function createVideoDubbingRouter(
         return res.json({ success: true, items });
       } catch (error) {
         return res.status(400).json({
-          error: error instanceof Error ? error.message : "Không thể tạo lại audio câu phụ đề.",
+          error:
+            error instanceof Error
+              ? error.message
+              : "Không thể tạo lại audio câu phụ đề.",
         });
       }
     },
@@ -759,7 +997,8 @@ export function createVideoDubbingRouter(
           req.params.jobId,
           req.params.cueId,
         );
-        if (!filePath) return res.status(404).end("Audio câu phụ đề chưa sẵn sàng.");
+        if (!filePath)
+          return res.status(404).end("Audio câu phụ đề chưa sẵn sàng.");
         res.setHeader("Cache-Control", "no-store, must-revalidate");
         res.type("audio/wav");
         return res.sendFile(filePath, (error) => {
@@ -769,9 +1008,13 @@ export function createVideoDubbingRouter(
           }
         });
       } catch (error) {
-        return res.status(500).end(
-          error instanceof Error ? error.message : "Không thể gửi audio câu phụ đề.",
-        );
+        return res
+          .status(500)
+          .end(
+            error instanceof Error
+              ? error.message
+              : "Không thể gửi audio câu phụ đề.",
+          );
       }
     },
   );
@@ -780,27 +1023,34 @@ export function createVideoDubbingRouter(
     "/jobs/:jobId/subtitle-audio/master",
     (req: Request, res: Response) => {
       if (!masterCoordinator) {
-        return res.status(501).json({ error: "Tạo TTS Master chưa được cấu hình." });
+        return res
+          .status(501)
+          .json({ error: "Tạo TTS Master chưa được cấu hình." });
       }
       if (!videoDubbingManager.isValidJobId(req.params.jobId)) {
         return res.status(400).json({ error: "ID job video không hợp lệ." });
       }
       if (!videoDubbingManager.getJob(req.params.jobId)) {
-        return res.status(404).json({ error: "Không tìm thấy job Video Dubbing." });
+        return res
+          .status(404)
+          .json({ error: "Không tìm thấy job Video Dubbing." });
       }
       if (
         mediaCoordinator?.isBusy(req.params.jobId) ||
-        videoDubbingManager.getJob(req.params.jobId)?.separation?.status === "processing"
+        videoDubbingManager.getJob(req.params.jobId)?.separation?.status ===
+          "processing"
       ) {
         return res.status(409).json({
-          error: "Hãy đợi tác vụ media hoặc tách audio hoàn tất trước khi tạo lại TTS Master.",
+          error:
+            "Hãy đợi tác vụ media hoặc tách audio hoàn tất trước khi tạo lại TTS Master.",
         });
       }
       try {
-        const masterGeneration = masterCoordinator.rebuildMasterFromSubtitleAudio(
-          req.params.jobId,
-          req.body?.items,
-        );
+        const masterGeneration =
+          masterCoordinator.rebuildMasterFromSubtitleAudio(
+            req.params.jobId,
+            req.body?.items,
+          );
         return res.json({
           success: true,
           masterGeneration,
@@ -808,7 +1058,10 @@ export function createVideoDubbingRouter(
         });
       } catch (error) {
         return res.status(400).json({
-          error: error instanceof Error ? error.message : "Không thể tạo lại TTS Master.",
+          error:
+            error instanceof Error
+              ? error.message
+              : "Không thể tạo lại TTS Master.",
         });
       }
     },
@@ -818,7 +1071,9 @@ export function createVideoDubbingRouter(
     "/jobs/:jobId/master/cancel",
     async (req: Request, res: Response) => {
       if (!masterCoordinator) {
-        return res.status(501).json({ error: "Tạo TTS Master chưa được cấu hình." });
+        return res
+          .status(501)
+          .json({ error: "Tạo TTS Master chưa được cấu hình." });
       }
       if (!videoDubbingManager.isValidJobId(req.params.jobId)) {
         return res.status(400).json({ error: "ID job video không hợp lệ." });
@@ -843,142 +1098,197 @@ export function createVideoDubbingRouter(
     },
   );
 
-  router.get(
-    "/jobs/:jobId/master-audio",
-    (req: Request, res: Response) => {
-      if (!videoDubbingManager.isValidJobId(req.params.jobId)) {
-        return res.status(400).json({ error: "ID job video không hợp lệ." });
-      }
-      const filePath = videoDubbingManager.getMasterAudioPath(req.params.jobId);
-      if (!filePath) {
-        return res.status(404).json({ error: "TTS Master chưa được tạo." });
-      }
-      res.setHeader("Cache-Control", "no-store, must-revalidate");
-      res.type("audio/wav");
-      return res.sendFile(filePath, (error) => {
-        if (error && !res.headersSent) {
-          console.error("[VideoDubbing] Lỗi gửi TTS Master:", error);
-          res.status(500).end();
-        }
-      });
-    },
-  );
-
-  router.get("/jobs/:jobId/master-edit/preview", (req: Request, res: Response) => {
-    if (!masterEditCoordinator) {
-      return res.status(501).json({ error: "Preview chỉnh sửa TTS chưa được cấu hình." });
-    }
+  router.get("/jobs/:jobId/master-audio", (req: Request, res: Response) => {
     if (!videoDubbingManager.isValidJobId(req.params.jobId)) {
       return res.status(400).json({ error: "ID job video không hợp lệ." });
     }
-    if (!videoDubbingManager.getJob(req.params.jobId)) {
-      return res.status(404).json({ error: "Không tìm thấy job Video Dubbing." });
+    const filePath = videoDubbingManager.getMasterAudioPath(req.params.jobId);
+    if (!filePath) {
+      return res.status(404).json({ error: "TTS Master chưa được tạo." });
     }
-    try {
-      const wav = masterEditCoordinator.createPreviewWav(req.params.jobId);
-      res.setHeader("Cache-Control", "no-store, must-revalidate");
-      res.type("audio/wav");
-      return res.send(wav);
-    } catch (error) {
-      return res.status(400).json({
-        error: error instanceof Error ? error.message : "Không thể tạo preview TTS đã chỉnh.",
-      });
-    }
+    res.setHeader("Cache-Control", "no-store, must-revalidate");
+    res.type("audio/wav");
+    return res.sendFile(filePath, (error) => {
+      if (error && !res.headersSent) {
+        console.error("[VideoDubbing] Lỗi gửi TTS Master:", error);
+        res.status(500).end();
+      }
+    });
   });
 
-  router.post("/jobs/:jobId/master-edit/split", (req: Request, res: Response) => {
-    if (!masterEditCoordinator) {
-      return res.status(501).json({ error: "Chỉnh sửa TTS Master chưa được cấu hình." });
-    }
-    const { jobId } = req.params;
-    if (!videoDubbingManager.isValidJobId(jobId)) {
-      return res.status(400).json({ error: "ID job video không hợp lệ." });
-    }
-    if (!videoDubbingManager.getJob(jobId)) {
-      return res.status(404).json({ error: "Không tìm thấy job Video Dubbing." });
-    }
-    if (
-      videoDubbingManager.isJobStorageBusy(jobId) ||
-      masterCoordinator?.isBusy(jobId) ||
-      mediaCoordinator?.isBusy(jobId) ||
-      separationCoordinator?.isBusy(jobId) ||
-      pipelineIsBusy(jobId) ||
-      masterEditIsBusy(jobId)
-    ) {
-      return res.status(409).json({ error: "Job đang xử lý; hãy thử lại sau." });
-    }
-    try {
-      const state = masterEditCoordinator.split(jobId);
-      return res.json({ success: true, state, job: videoDubbingManager.getJob(jobId) });
-    } catch (error) {
-      return res.status(400).json({
-        error: error instanceof Error ? error.message : "Không thể tách TTS Master.",
-      });
-    }
-  });
+  router.get(
+    "/jobs/:jobId/master-edit/preview",
+    (req: Request, res: Response) => {
+      if (!masterEditCoordinator) {
+        return res
+          .status(501)
+          .json({ error: "Preview chỉnh sửa TTS chưa được cấu hình." });
+      }
+      if (!videoDubbingManager.isValidJobId(req.params.jobId)) {
+        return res.status(400).json({ error: "ID job video không hợp lệ." });
+      }
+      if (!videoDubbingManager.getJob(req.params.jobId)) {
+        return res
+          .status(404)
+          .json({ error: "Không tìm thấy job Video Dubbing." });
+      }
+      try {
+        const wav = masterEditCoordinator.createPreviewWav(req.params.jobId);
+        res.setHeader("Cache-Control", "no-store, must-revalidate");
+        res.type("audio/wav");
+        return res.send(wav);
+      } catch (error) {
+        return res.status(400).json({
+          error:
+            error instanceof Error
+              ? error.message
+              : "Không thể tạo preview TTS đã chỉnh.",
+        });
+      }
+    },
+  );
 
-  router.put("/jobs/:jobId/master-edit/clips", (req: Request, res: Response) => {
-    if (!masterEditCoordinator) {
-      return res.status(501).json({ error: "Chỉnh sửa TTS Master chưa được cấu hình." });
-    }
-    const { jobId } = req.params;
-    if (!videoDubbingManager.isValidJobId(jobId)) {
-      return res.status(400).json({ error: "ID job video không hợp lệ." });
-    }
-    if (!videoDubbingManager.getJob(jobId)) {
-      return res.status(404).json({ error: "Không tìm thấy job Video Dubbing." });
-    }
-    if (
-      videoDubbingManager.isJobStorageBusy(jobId) ||
-      masterCoordinator?.isBusy(jobId) ||
-      mediaCoordinator?.isBusy(jobId) ||
-      separationCoordinator?.isBusy(jobId) ||
-      pipelineIsBusy(jobId) ||
-      masterEditIsBusy(jobId)
-    ) {
-      return res.status(409).json({ error: "Job đang xử lý; hãy thử lại sau." });
-    }
-    try {
-      const state = masterEditCoordinator.updateClips(jobId, req.body?.clips);
-      return res.json({ success: true, state, job: videoDubbingManager.getJob(jobId) });
-    } catch (error) {
-      return res.status(400).json({
-        error: error instanceof Error ? error.message : "Không thể cập nhật vị trí clip.",
-      });
-    }
-  });
+  router.post(
+    "/jobs/:jobId/master-edit/split",
+    (req: Request, res: Response) => {
+      if (!masterEditCoordinator) {
+        return res
+          .status(501)
+          .json({ error: "Chỉnh sửa TTS Master chưa được cấu hình." });
+      }
+      const { jobId } = req.params;
+      if (!videoDubbingManager.isValidJobId(jobId)) {
+        return res.status(400).json({ error: "ID job video không hợp lệ." });
+      }
+      if (!videoDubbingManager.getJob(jobId)) {
+        return res
+          .status(404)
+          .json({ error: "Không tìm thấy job Video Dubbing." });
+      }
+      if (
+        videoDubbingManager.isJobStorageBusy(jobId) ||
+        masterCoordinator?.isBusy(jobId) ||
+        mediaCoordinator?.isBusy(jobId) ||
+        separationCoordinator?.isBusy(jobId) ||
+        pipelineIsBusy(jobId) ||
+        masterEditIsBusy(jobId)
+      ) {
+        return res
+          .status(409)
+          .json({ error: "Job đang xử lý; hãy thử lại sau." });
+      }
+      try {
+        const state = masterEditCoordinator.split(jobId);
+        return res.json({
+          success: true,
+          state,
+          job: videoDubbingManager.getJob(jobId),
+        });
+      } catch (error) {
+        return res.status(400).json({
+          error:
+            error instanceof Error
+              ? error.message
+              : "Không thể tách TTS Master.",
+        });
+      }
+    },
+  );
 
-  router.post("/jobs/:jobId/master-edit/merge", (req: Request, res: Response) => {
-    if (!masterEditCoordinator) {
-      return res.status(501).json({ error: "Chỉnh sửa TTS Master chưa được cấu hình." });
-    }
-    const { jobId } = req.params;
-    if (!videoDubbingManager.isValidJobId(jobId)) {
-      return res.status(400).json({ error: "ID job video không hợp lệ." });
-    }
-    if (!videoDubbingManager.getJob(jobId)) {
-      return res.status(404).json({ error: "Không tìm thấy job Video Dubbing." });
-    }
-    if (
-      videoDubbingManager.isJobStorageBusy(jobId) ||
-      masterCoordinator?.isBusy(jobId) ||
-      mediaCoordinator?.isBusy(jobId) ||
-      separationCoordinator?.isBusy(jobId) ||
-      pipelineIsBusy(jobId) ||
-      masterEditIsBusy(jobId)
-    ) {
-      return res.status(409).json({ error: "Job đang xử lý; hãy thử lại sau." });
-    }
-    try {
-      const state = masterEditCoordinator.merge(jobId);
-      return res.json({ success: true, state, job: videoDubbingManager.getJob(jobId) });
-    } catch (error) {
-      return res.status(400).json({
-        error: error instanceof Error ? error.message : "Không thể gộp TTS Master.",
-        job: videoDubbingManager.getJob(jobId),
-      });
-    }
-  });
+  router.put(
+    "/jobs/:jobId/master-edit/clips",
+    (req: Request, res: Response) => {
+      if (!masterEditCoordinator) {
+        return res
+          .status(501)
+          .json({ error: "Chỉnh sửa TTS Master chưa được cấu hình." });
+      }
+      const { jobId } = req.params;
+      if (!videoDubbingManager.isValidJobId(jobId)) {
+        return res.status(400).json({ error: "ID job video không hợp lệ." });
+      }
+      if (!videoDubbingManager.getJob(jobId)) {
+        return res
+          .status(404)
+          .json({ error: "Không tìm thấy job Video Dubbing." });
+      }
+      if (
+        videoDubbingManager.isJobStorageBusy(jobId) ||
+        masterCoordinator?.isBusy(jobId) ||
+        mediaCoordinator?.isBusy(jobId) ||
+        separationCoordinator?.isBusy(jobId) ||
+        pipelineIsBusy(jobId) ||
+        masterEditIsBusy(jobId)
+      ) {
+        return res
+          .status(409)
+          .json({ error: "Job đang xử lý; hãy thử lại sau." });
+      }
+      try {
+        const state = masterEditCoordinator.updateClips(jobId, req.body?.clips);
+        return res.json({
+          success: true,
+          state,
+          job: videoDubbingManager.getJob(jobId),
+        });
+      } catch (error) {
+        return res.status(400).json({
+          error:
+            error instanceof Error
+              ? error.message
+              : "Không thể cập nhật vị trí clip.",
+        });
+      }
+    },
+  );
+
+  router.post(
+    "/jobs/:jobId/master-edit/merge",
+    (req: Request, res: Response) => {
+      if (!masterEditCoordinator) {
+        return res
+          .status(501)
+          .json({ error: "Chỉnh sửa TTS Master chưa được cấu hình." });
+      }
+      const { jobId } = req.params;
+      if (!videoDubbingManager.isValidJobId(jobId)) {
+        return res.status(400).json({ error: "ID job video không hợp lệ." });
+      }
+      if (!videoDubbingManager.getJob(jobId)) {
+        return res
+          .status(404)
+          .json({ error: "Không tìm thấy job Video Dubbing." });
+      }
+      if (
+        videoDubbingManager.isJobStorageBusy(jobId) ||
+        masterCoordinator?.isBusy(jobId) ||
+        mediaCoordinator?.isBusy(jobId) ||
+        separationCoordinator?.isBusy(jobId) ||
+        pipelineIsBusy(jobId) ||
+        masterEditIsBusy(jobId)
+      ) {
+        return res
+          .status(409)
+          .json({ error: "Job đang xử lý; hãy thử lại sau." });
+      }
+      try {
+        const state = masterEditCoordinator.merge(jobId);
+        return res.json({
+          success: true,
+          state,
+          job: videoDubbingManager.getJob(jobId),
+        });
+      } catch (error) {
+        return res.status(400).json({
+          error:
+            error instanceof Error
+              ? error.message
+              : "Không thể gộp TTS Master.",
+          job: videoDubbingManager.getJob(jobId),
+        });
+      }
+    },
+  );
 
   router.get("/jobs/:jobId/separation", (req: Request, res: Response) => {
     if (!videoDubbingManager.isValidJobId(req.params.jobId)) {
@@ -986,7 +1296,9 @@ export function createVideoDubbingRouter(
     }
     const job = videoDubbingManager.getJob(req.params.jobId);
     if (!job) {
-      return res.status(404).json({ error: "Không tìm thấy job Video Dubbing." });
+      return res
+        .status(404)
+        .json({ error: "Không tìm thấy job Video Dubbing." });
     }
     return res.json({
       success: true,
@@ -998,21 +1310,29 @@ export function createVideoDubbingRouter(
     "/jobs/:jobId/separation",
     async (req: Request, res: Response) => {
       if (!separationCoordinator) {
-        return res.status(501).json({ error: "Tách audio chưa được cấu hình." });
+        return res
+          .status(501)
+          .json({ error: "Tách audio chưa được cấu hình." });
       }
       if (!videoDubbingManager.isValidJobId(req.params.jobId)) {
         return res.status(400).json({ error: "ID job video không hợp lệ." });
       }
       if (!videoDubbingManager.getJob(req.params.jobId)) {
-        return res.status(404).json({ error: "Không tìm thấy job Video Dubbing." });
+        return res
+          .status(404)
+          .json({ error: "Không tìm thấy job Video Dubbing." });
       }
       try {
         const separation = await separationCoordinator.start(req.params.jobId);
         return res.status(202).json({ success: true, separation });
       } catch (error) {
         const message =
-          error instanceof Error ? error.message : "Không thể bắt đầu tách audio.";
-        const unavailable = (await separationCoordinator.getAvailability()).status === "unavailable";
+          error instanceof Error
+            ? error.message
+            : "Không thể bắt đầu tách audio.";
+        const unavailable =
+          (await separationCoordinator.getAvailability()).status ===
+          "unavailable";
         return res.status(unavailable ? 503 : 400).json({ error: message });
       }
     },
@@ -1022,20 +1342,29 @@ export function createVideoDubbingRouter(
     "/jobs/:jobId/separation/cancel",
     async (req: Request, res: Response) => {
       if (!separationCoordinator) {
-        return res.status(501).json({ error: "Tách audio chưa được cấu hình." });
+        return res
+          .status(501)
+          .json({ error: "Tách audio chưa được cấu hình." });
       }
       if (!videoDubbingManager.isValidJobId(req.params.jobId)) {
         return res.status(400).json({ error: "ID job video không hợp lệ." });
       }
       if (!videoDubbingManager.getJob(req.params.jobId)) {
-        return res.status(404).json({ error: "Không tìm thấy job Video Dubbing." });
+        return res
+          .status(404)
+          .json({ error: "Không tìm thấy job Video Dubbing." });
       }
       try {
         await separationCoordinator.cancel(req.params.jobId);
-        return res.json({ success: true, job: videoDubbingManager.getJob(req.params.jobId) });
+        return res.json({
+          success: true,
+          job: videoDubbingManager.getJob(req.params.jobId),
+        });
       } catch (error) {
         console.error("[VideoDubbing] Lỗi khi hủy tách audio:", error);
-        return res.status(500).json({ error: "Không thể hủy tác vụ tách audio." });
+        return res
+          .status(500)
+          .json({ error: "Không thể hủy tác vụ tách audio." });
       }
     },
   );
@@ -1048,9 +1377,14 @@ export function createVideoDubbingRouter(
           return res.status(400).json({ error: "ID job video không hợp lệ." });
         }
         if (!videoDubbingManager.getJob(req.params.jobId)) {
-          return res.status(404).json({ error: "Không tìm thấy job Video Dubbing." });
+          return res
+            .status(404)
+            .json({ error: "Không tìm thấy job Video Dubbing." });
         }
-        const filePath = separationCoordinator?.getTrackPath(req.params.jobId, track);
+        const filePath = separationCoordinator?.getTrackPath(
+          req.params.jobId,
+          track,
+        );
         if (!filePath) {
           return res.status(404).json({ error: "Track chưa sẵn sàng." });
         }
@@ -1067,79 +1401,85 @@ export function createVideoDubbingRouter(
 
   router.post("/jobs/:jobId/audio-mix", (req: Request, res: Response) => {
     if (!mediaCoordinator) {
-      return res.status(501).json({ error: "Trộn âm thanh chưa được cấu hình." });
+      return res
+        .status(501)
+        .json({ error: "Trộn âm thanh chưa được cấu hình." });
     }
     if (!videoDubbingManager.isValidJobId(req.params.jobId)) {
       return res.status(400).json({ error: "ID job video không hợp lệ." });
     }
     if (!videoDubbingManager.getJob(req.params.jobId)) {
-      return res.status(404).json({ error: "Không tìm thấy job Video Dubbing." });
+      return res
+        .status(404)
+        .json({ error: "Không tìm thấy job Video Dubbing." });
     }
     try {
       const audioMix = mediaCoordinator.startMix(req.params.jobId, req.body);
       return res.status(202).json({ success: true, audioMix });
     } catch (error) {
       const message =
-        error instanceof Error ? error.message : "Không thể bắt đầu trộn âm thanh.";
+        error instanceof Error
+          ? error.message
+          : "Không thể bắt đầu trộn âm thanh.";
       return res.status(400).json({ error: message });
     }
   });
 
-  router.put(
-    "/jobs/:jobId/mixer-settings",
-    (req: Request, res: Response) => {
-      if (!mediaCoordinator) {
-        return res.status(501).json({ error: "Mixer chưa được cấu hình." });
-      }
-      if (!videoDubbingManager.isValidJobId(req.params.jobId)) {
-        return res.status(400).json({ error: "ID job video không hợp lệ." });
-      }
-      if (!videoDubbingManager.getJob(req.params.jobId)) {
-        return res.status(404).json({ error: "Không tìm thấy job Video Dubbing." });
-      }
-      try {
-        const mixerSettings = mediaCoordinator.updateMixerSettings(
-          req.params.jobId,
-          req.body,
-        );
-        return res.json({
-          success: true,
-          mixerSettings,
-          job: videoDubbingManager.getJob(req.params.jobId),
-        });
-      } catch (error) {
-        const message =
-          error instanceof Error ? error.message : "Không thể lưu mixer settings.";
-        return res.status(400).json({ error: message });
-      }
-    },
-  );
+  router.put("/jobs/:jobId/mixer-settings", (req: Request, res: Response) => {
+    if (!mediaCoordinator) {
+      return res.status(501).json({ error: "Mixer chưa được cấu hình." });
+    }
+    if (!videoDubbingManager.isValidJobId(req.params.jobId)) {
+      return res.status(400).json({ error: "ID job video không hợp lệ." });
+    }
+    if (!videoDubbingManager.getJob(req.params.jobId)) {
+      return res
+        .status(404)
+        .json({ error: "Không tìm thấy job Video Dubbing." });
+    }
+    try {
+      const mixerSettings = mediaCoordinator.updateMixerSettings(
+        req.params.jobId,
+        req.body,
+      );
+      return res.json({
+        success: true,
+        mixerSettings,
+        job: videoDubbingManager.getJob(req.params.jobId),
+      });
+    } catch (error) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : "Không thể lưu mixer settings.";
+      return res.status(400).json({ error: message });
+    }
+  });
 
-  router.post(
-    "/jobs/:jobId/final-mix",
-    (req: Request, res: Response) => {
-      if (!mediaCoordinator) {
-        return res.status(501).json({ error: "Mixer chưa được cấu hình." });
-      }
-      if (!videoDubbingManager.isValidJobId(req.params.jobId)) {
-        return res.status(400).json({ error: "ID job video không hợp lệ." });
-      }
-      if (!videoDubbingManager.getJob(req.params.jobId)) {
-        return res.status(404).json({ error: "Không tìm thấy job Video Dubbing." });
-      }
-      try {
-        const finalMix = mediaCoordinator.startFinalMix(
-          req.params.jobId,
-          req.body,
-        );
-        return res.status(202).json({ success: true, finalMix });
-      } catch (error) {
-        const message =
-          error instanceof Error ? error.message : "Không thể render final mix.";
-        return res.status(400).json({ error: message });
-      }
-    },
-  );
+  router.post("/jobs/:jobId/final-mix", (req: Request, res: Response) => {
+    if (!mediaCoordinator) {
+      return res.status(501).json({ error: "Mixer chưa được cấu hình." });
+    }
+    if (!videoDubbingManager.isValidJobId(req.params.jobId)) {
+      return res.status(400).json({ error: "ID job video không hợp lệ." });
+    }
+    if (!videoDubbingManager.getJob(req.params.jobId)) {
+      return res
+        .status(404)
+        .json({ error: "Không tìm thấy job Video Dubbing." });
+    }
+    try {
+      const finalMix = mediaCoordinator.startFinalMix(
+        req.params.jobId,
+        req.body,
+      );
+      return res.status(202).json({ success: true, finalMix });
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : "Không thể render final mix.";
+      return res.status(400).json({ error: message });
+    }
+  });
 
   router.post(
     "/jobs/:jobId/final-mix/cancel",
@@ -1151,10 +1491,17 @@ export function createVideoDubbingRouter(
         return res.status(400).json({ error: "ID job video không hợp lệ." });
       }
       if (!videoDubbingManager.getJob(req.params.jobId)) {
-        return res.status(404).json({ error: "Không tìm thấy job Video Dubbing." });
+        return res
+          .status(404)
+          .json({ error: "Không tìm thấy job Video Dubbing." });
       }
-      if (videoDubbingManager.getJob(req.params.jobId)?.finalMix?.status !== "running") {
-        return res.status(409).json({ error: "Job không có final mix đang chạy." });
+      if (
+        videoDubbingManager.getJob(req.params.jobId)?.finalMix?.status !==
+        "running"
+      ) {
+        return res
+          .status(409)
+          .json({ error: "Job không có final mix đang chạy." });
       }
       try {
         await mediaCoordinator.cancel(req.params.jobId);
@@ -1169,37 +1516,38 @@ export function createVideoDubbingRouter(
     },
   );
 
-  router.get(
-    "/jobs/:jobId/final-mix-audio",
-    (req: Request, res: Response) => {
-      if (!videoDubbingManager.isValidJobId(req.params.jobId)) {
-        return res.status(400).json({ error: "ID job video không hợp lệ." });
+  router.get("/jobs/:jobId/final-mix-audio", (req: Request, res: Response) => {
+    if (!videoDubbingManager.isValidJobId(req.params.jobId)) {
+      return res.status(400).json({ error: "ID job video không hợp lệ." });
+    }
+    const filePath = mediaCoordinator?.getFinalMixPath(req.params.jobId);
+    if (!filePath) {
+      return res.status(404).json({ error: "Final mix chưa sẵn sàng." });
+    }
+    res.type("audio/wav");
+    return res.sendFile(filePath, (error) => {
+      if (error && !res.headersSent) {
+        console.error("[VideoDubbing] Lỗi gửi final mix:", error);
+        res.status(500).end();
       }
-      const filePath = mediaCoordinator?.getFinalMixPath(req.params.jobId);
-      if (!filePath) {
-        return res.status(404).json({ error: "Final mix chưa sẵn sàng." });
-      }
-      res.type("audio/wav");
-      return res.sendFile(filePath, (error) => {
-        if (error && !res.headersSent) {
-          console.error("[VideoDubbing] Lỗi gửi final mix:", error);
-          res.status(500).end();
-        }
-      });
-    },
-  );
+    });
+  });
 
   router.post(
     "/jobs/:jobId/audio-mix/cancel",
     async (req: Request, res: Response) => {
       if (!mediaCoordinator) {
-        return res.status(501).json({ error: "Trộn âm thanh chưa được cấu hình." });
+        return res
+          .status(501)
+          .json({ error: "Trộn âm thanh chưa được cấu hình." });
       }
       if (!videoDubbingManager.isValidJobId(req.params.jobId)) {
         return res.status(400).json({ error: "ID job video không hợp lệ." });
       }
       if (!videoDubbingManager.getJob(req.params.jobId)) {
-        return res.status(404).json({ error: "Không tìm thấy job Video Dubbing." });
+        return res
+          .status(404)
+          .json({ error: "Không tìm thấy job Video Dubbing." });
       }
       try {
         await mediaCoordinator.cancel(req.params.jobId);
@@ -1214,25 +1562,24 @@ export function createVideoDubbingRouter(
     },
   );
 
-  router.get(
-    "/jobs/:jobId/mixed-audio",
-    (req: Request, res: Response) => {
-      if (!videoDubbingManager.isValidJobId(req.params.jobId)) {
-        return res.status(400).json({ error: "ID job video không hợp lệ." });
+  router.get("/jobs/:jobId/mixed-audio", (req: Request, res: Response) => {
+    if (!videoDubbingManager.isValidJobId(req.params.jobId)) {
+      return res.status(400).json({ error: "ID job video không hợp lệ." });
+    }
+    const filePath = mediaCoordinator?.getAudioMixPath(req.params.jobId);
+    if (!filePath) {
+      return res
+        .status(404)
+        .json({ error: "Bản phối âm thanh chưa sẵn sàng." });
+    }
+    res.type("audio/mp4");
+    return res.sendFile(filePath, (error) => {
+      if (error && !res.headersSent) {
+        console.error("[VideoDubbing] Lỗi gửi bản phối audio:", error);
+        res.status(500).end();
       }
-      const filePath = mediaCoordinator?.getAudioMixPath(req.params.jobId);
-      if (!filePath) {
-        return res.status(404).json({ error: "Bản phối âm thanh chưa sẵn sàng." });
-      }
-      res.type("audio/mp4");
-      return res.sendFile(filePath, (error) => {
-        if (error && !res.headersSent) {
-          console.error("[VideoDubbing] Lỗi gửi bản phối audio:", error);
-          res.status(500).end();
-        }
-      });
-    },
-  );
+    });
+  });
 
   router.post("/jobs/:jobId/export", (req: Request, res: Response) => {
     if (!mediaCoordinator) {
@@ -1242,7 +1589,9 @@ export function createVideoDubbingRouter(
       return res.status(400).json({ error: "ID job video không hợp lệ." });
     }
     if (!videoDubbingManager.getJob(req.params.jobId)) {
-      return res.status(404).json({ error: "Không tìm thấy job Video Dubbing." });
+      return res
+        .status(404)
+        .json({ error: "Không tìm thấy job Video Dubbing." });
     }
     try {
       const videoExport = mediaCoordinator.startExport(
@@ -1265,13 +1614,17 @@ export function createVideoDubbingRouter(
     "/jobs/:jobId/update-rendered-audio",
     (req: Request, res: Response) => {
       if (!mediaCoordinator) {
-        return res.status(501).json({ error: "Cập nhật audio MP4 chưa được cấu hình." });
+        return res
+          .status(501)
+          .json({ error: "Cập nhật audio MP4 chưa được cấu hình." });
       }
       if (!videoDubbingManager.isValidJobId(req.params.jobId)) {
         return res.status(400).json({ error: "ID job video không hợp lệ." });
       }
       if (!videoDubbingManager.getJob(req.params.jobId)) {
-        return res.status(404).json({ error: "Không tìm thấy job Video Dubbing." });
+        return res
+          .status(404)
+          .json({ error: "Không tìm thấy job Video Dubbing." });
       }
       try {
         const videoExport = mediaCoordinator.startUpdateRenderedAudio(
@@ -1293,46 +1646,81 @@ export function createVideoDubbingRouter(
   );
 
   router.post("/exports/concat", async (req: Request, res: Response) => {
-    if (!mediaCoordinator) return res.status(501).json({ error: "Ghép video chưa được cấu hình." });
+    if (!mediaCoordinator)
+      return res.status(501).json({ error: "Ghép video chưa được cấu hình." });
     try {
-      const result = await mediaCoordinator.concatExportedVideos(req.body?.jobIds);
+      const result = await mediaCoordinator.concatExportedVideos(
+        req.body?.jobIds,
+      );
       return res.json({ success: true, ...result });
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Không thể ghép video bằng stream copy.";
+      const message =
+        error instanceof Error
+          ? error.message
+          : "Không thể ghép video bằng stream copy.";
       return res.status(400).json({ error: message });
     }
   });
 
-  router.post("/exports/concat/preflight", async (req: Request, res: Response) => {
-    if (!mediaCoordinator) return res.status(501).json({ error: "Kiểm tra ghép video chưa được cấu hình." });
-    try {
-      const result = await mediaCoordinator.checkExportConcatCompatibility(req.body?.jobIds, req.body?.exportQuality, req.body?.willRenderVideo);
-      return res.json(result);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "Không thể kiểm tra khả năng ghép video.";
-      return res.status(400).json({ error: message });
-    }
-  });
+  router.post(
+    "/exports/concat/preflight",
+    async (req: Request, res: Response) => {
+      if (!mediaCoordinator)
+        return res
+          .status(501)
+          .json({ error: "Kiểm tra ghép video chưa được cấu hình." });
+      try {
+        const result = await mediaCoordinator.checkExportConcatCompatibility(
+          req.body?.jobIds,
+          req.body?.exportQuality,
+          req.body?.willRenderVideo,
+        );
+        return res.json(result);
+      } catch (error) {
+        const message =
+          error instanceof Error
+            ? error.message
+            : "Không thể kiểm tra khả năng ghép video.";
+        return res.status(400).json({ error: message });
+      }
+    },
+  );
 
-  router.get("/jobs/:jobId/concatenated-video", (req: Request, res: Response) => {
-    if (!videoDubbingManager.isValidJobId(req.params.jobId)) return res.status(400).json({ error: "ID job video không hợp lệ." });
-    const filePath = mediaCoordinator?.getConcatenatedVideoPath(req.params.jobId, req.query.fileName);
-    if (!filePath) return res.status(404).json({ error: "Không tìm thấy video đã ghép." });
-    streamVideoDubbingMp4(req, res, filePath, path.basename(filePath));
-  });
+  router.get(
+    "/jobs/:jobId/concatenated-video",
+    (req: Request, res: Response) => {
+      if (!videoDubbingManager.isValidJobId(req.params.jobId))
+        return res.status(400).json({ error: "ID job video không hợp lệ." });
+      const filePath = mediaCoordinator?.getConcatenatedVideoPath(
+        req.params.jobId,
+        req.query.fileName,
+      );
+      if (!filePath)
+        return res.status(404).json({ error: "Không tìm thấy video đã ghép." });
+      streamVideoDubbingMp4(req, res, filePath, path.basename(filePath));
+    },
+  );
 
   router.put("/jobs/:jobId/overlay-settings", (req: Request, res: Response) => {
     if (!mediaCoordinator) {
-      return res.status(501).json({ error: "Cấu hình logo/phụ đề chưa được cấu hình." });
+      return res
+        .status(501)
+        .json({ error: "Cấu hình logo/phụ đề chưa được cấu hình." });
     }
     if (!videoDubbingManager.isValidJobId(req.params.jobId)) {
       return res.status(400).json({ error: "ID job video không hợp lệ." });
     }
     try {
-      const job = mediaCoordinator.saveOverlaySettings(req.params.jobId, req.body);
+      const job = mediaCoordinator.saveOverlaySettings(
+        req.params.jobId,
+        req.body,
+      );
       return res.json({ success: true, job });
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Không thể lưu cấu hình logo/phụ đề.";
+      const message =
+        error instanceof Error
+          ? error.message
+          : "Không thể lưu cấu hình logo/phụ đề.";
       const status = message.includes("không tìm thấy") ? 404 : 400;
       return res.status(status).json({ error: message });
     }
@@ -1346,7 +1734,9 @@ export function createVideoDubbingRouter(
       return res.status(400).json({ error: "ID job video không hợp lệ." });
     }
     if (!videoDubbingManager.getJob(req.params.jobId)) {
-      return res.status(404).json({ error: "Không tìm thấy job Video Dubbing." });
+      return res
+        .status(404)
+        .json({ error: "Không tìm thấy job Video Dubbing." });
     }
     if (!req.is("application/octet-stream")) {
       return res.status(415).json({
@@ -1391,17 +1781,22 @@ export function createVideoDubbingRouter(
 
   router.put("/jobs/:jobId/cover", async (req: Request, res: Response) => {
     if (!mediaCoordinator) {
-      return res.status(501).json({ error: "Chèn ảnh cover chưa được cấu hình." });
+      return res
+        .status(501)
+        .json({ error: "Chèn ảnh cover chưa được cấu hình." });
     }
     if (!videoDubbingManager.isValidJobId(req.params.jobId)) {
       return res.status(400).json({ error: "ID job video không hợp lệ." });
     }
     if (!videoDubbingManager.getJob(req.params.jobId)) {
-      return res.status(404).json({ error: "Không tìm thấy job Video Dubbing." });
+      return res
+        .status(404)
+        .json({ error: "Không tìm thấy job Video Dubbing." });
     }
     if (!req.is("application/octet-stream")) {
       return res.status(415).json({
-        error: "Ảnh cover phải được gửi dưới dạng luồng application/octet-stream.",
+        error:
+          "Ảnh cover phải được gửi dưới dạng luồng application/octet-stream.",
       });
     }
     try {
@@ -1412,7 +1807,8 @@ export function createVideoDubbingRouter(
       );
       return res.json({ success: true, job });
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Không thể tải ảnh cover lên.";
+      const message =
+        error instanceof Error ? error.message : "Không thể tải ảnh cover lên.";
       console.error("[VideoDubbing] Lỗi khi nhận ảnh cover:", error);
       if (!res.headersSent && !req.destroyed) {
         return res.status(message.includes("không tìm thấy") ? 404 : 400).json({
@@ -1424,19 +1820,27 @@ export function createVideoDubbingRouter(
 
   router.delete("/jobs/:jobId/cover", (req: Request, res: Response) => {
     if (!mediaCoordinator) {
-      return res.status(501).json({ error: "Chèn ảnh cover chưa được cấu hình." });
+      return res
+        .status(501)
+        .json({ error: "Chèn ảnh cover chưa được cấu hình." });
     }
     if (!videoDubbingManager.isValidJobId(req.params.jobId)) {
       return res.status(400).json({ error: "ID job video không hợp lệ." });
     }
     if (!videoDubbingManager.getJob(req.params.jobId)) {
-      return res.status(404).json({ error: "Không tìm thấy job Video Dubbing." });
+      return res
+        .status(404)
+        .json({ error: "Không tìm thấy job Video Dubbing." });
     }
     try {
-      return res.json({ success: true, job: mediaCoordinator.removeCover(req.params.jobId) });
+      return res.json({
+        success: true,
+        job: mediaCoordinator.removeCover(req.params.jobId),
+      });
     } catch (error) {
       return res.status(400).json({
-        error: error instanceof Error ? error.message : "Không thể xóa ảnh cover.",
+        error:
+          error instanceof Error ? error.message : "Không thể xóa ảnh cover.",
       });
     }
   });
@@ -1469,7 +1873,9 @@ export function createVideoDubbingRouter(
         return res.status(400).json({ error: "ID job video không hợp lệ." });
       }
       if (!videoDubbingManager.getJob(req.params.jobId)) {
-        return res.status(404).json({ error: "Không tìm thấy job Video Dubbing." });
+        return res
+          .status(404)
+          .json({ error: "Không tìm thấy job Video Dubbing." });
       }
       try {
         await mediaCoordinator.cancel(req.params.jobId);
@@ -1484,28 +1890,27 @@ export function createVideoDubbingRouter(
     },
   );
 
-  router.get(
-    "/jobs/:jobId/download",
-    (req: Request, res: Response) => {
-      if (!videoDubbingManager.isValidJobId(req.params.jobId)) {
-        return res.status(400).json({ error: "ID job video không hợp lệ." });
-      }
-      const filePath = mediaCoordinator?.getVideoExportPath(req.params.jobId);
-      if (!filePath) {
-        return res.status(404).json({ error: "MP4 đầu ra chưa sẵn sàng." });
-      }
-      const fileName = path.basename(filePath);
-      streamVideoDubbingMp4(req, res, filePath, fileName);
-      return;
-    },
-  );
+  router.get("/jobs/:jobId/download", (req: Request, res: Response) => {
+    if (!videoDubbingManager.isValidJobId(req.params.jobId)) {
+      return res.status(400).json({ error: "ID job video không hợp lệ." });
+    }
+    const filePath = mediaCoordinator?.getVideoExportPath(req.params.jobId);
+    if (!filePath) {
+      return res.status(404).json({ error: "MP4 đầu ra chưa sẵn sàng." });
+    }
+    const fileName = path.basename(filePath);
+    streamVideoDubbingMp4(req, res, filePath, fileName);
+    return;
+  });
 
   router.get("/exports/download-all", (req: Request, res: Response) => {
     if (!mediaCoordinator) {
       return res.status(501).json({ error: "Tải MP4 chưa được cấu hình." });
     }
     if (typeof req.query.jobIds !== "string") {
-      return res.status(400).json({ error: "Danh sách job video không hợp lệ." });
+      return res
+        .status(400)
+        .json({ error: "Danh sách job video không hợp lệ." });
     }
     const jobIds = req.query.jobIds.split(",");
     if (
@@ -1513,13 +1918,19 @@ export function createVideoDubbingRouter(
       jobIds.some((jobId) => !videoDubbingManager.isValidJobId(jobId)) ||
       new Set(jobIds).size !== jobIds.length
     ) {
-      return res.status(400).json({ error: "Danh sách job video không hợp lệ." });
+      return res
+        .status(400)
+        .json({ error: "Danh sách job video không hợp lệ." });
     }
 
     const entries: Array<{ filePath: string; fileName: string }> = [];
     for (const jobId of jobIds) {
       const job = videoDubbingManager.getJob(jobId);
-      if (!job || job.status !== "completed" || job.videoExport?.status !== "completed") {
+      if (
+        !job ||
+        job.status !== "completed" ||
+        job.videoExport?.status !== "completed"
+      ) {
         return res.status(400).json({
           error: `Job ${jobId} chưa có video export hoàn tất.`,
         });
@@ -1553,7 +1964,9 @@ export function createVideoDubbingRouter(
       if (res.headersSent) {
         res.destroy(error);
       } else {
-        res.status(500).json({ error: "Không thể đóng gói các video đã export." });
+        res
+          .status(500)
+          .json({ error: "Không thể đóng gói các video đã export." });
       }
     });
     res.on("close", () => {
@@ -1575,44 +1988,49 @@ export function createVideoDubbingRouter(
       if (res.headersSent) {
         res.destroy(error instanceof Error ? error : undefined);
       } else {
-        res.status(500).json({ error: "Không thể đóng gói các video đã export." });
+        res
+          .status(500)
+          .json({ error: "Không thể đóng gói các video đã export." });
       }
     });
     return;
   });
 
-  router.post("/jobs/:jobId/open-export-folder", (req: Request, res: Response) => {
-    if (!mediaCoordinator) {
-      return res.status(501).json({ error: "Thư mục export chưa được cấu hình." });
-    }
-    if (!videoDubbingManager.isValidJobId(req.params.jobId)) {
-      return res.status(400).json({ error: "ID job video không hợp lệ." });
-    }
-    try {
-      mediaCoordinator.openExportFolder(req.params.jobId);
-      return res.json({ success: true });
-    } catch (error) {
-      const message = error instanceof Error
-        ? error.message
-        : "Không thể mở thư mục export.";
-      return res.status(404).json({ error: message });
-    }
-  });
-
-  router.get(
-    "/jobs/:jobId/exported-video",
+  router.post(
+    "/jobs/:jobId/open-export-folder",
     (req: Request, res: Response) => {
+      if (!mediaCoordinator) {
+        return res
+          .status(501)
+          .json({ error: "Thư mục export chưa được cấu hình." });
+      }
       if (!videoDubbingManager.isValidJobId(req.params.jobId)) {
         return res.status(400).json({ error: "ID job video không hợp lệ." });
       }
-      const filePath = mediaCoordinator?.getVideoExportPath(req.params.jobId);
-      if (!filePath) {
-        return res.status(404).json({ error: "MP4 đầu ra chưa sẵn sàng." });
+      try {
+        mediaCoordinator.openExportFolder(req.params.jobId);
+        return res.json({ success: true });
+      } catch (error) {
+        const message =
+          error instanceof Error
+            ? error.message
+            : "Không thể mở thư mục export.";
+        return res.status(404).json({ error: message });
       }
-      streamVideoDubbingMp4(req, res, filePath);
-      return;
     },
   );
+
+  router.get("/jobs/:jobId/exported-video", (req: Request, res: Response) => {
+    if (!videoDubbingManager.isValidJobId(req.params.jobId)) {
+      return res.status(400).json({ error: "ID job video không hợp lệ." });
+    }
+    const filePath = mediaCoordinator?.getVideoExportPath(req.params.jobId);
+    if (!filePath) {
+      return res.status(404).json({ error: "MP4 đầu ra chưa sẵn sàng." });
+    }
+    streamVideoDubbingMp4(req, res, filePath);
+    return;
+  });
 
   router.post("/jobs/:jobId/cancel", async (req: Request, res: Response) => {
     if (!videoDubbingManager.isValidJobId(req.params.jobId)) {
@@ -1625,12 +2043,16 @@ export function createVideoDubbingRouter(
       await masterCoordinator?.cancel(req.params.jobId);
       const job = await videoDubbingManager.cancelJob(req.params.jobId);
       if (!job) {
-        return res.status(404).json({ error: "Không tìm thấy job Video Dubbing." });
+        return res
+          .status(404)
+          .json({ error: "Không tìm thấy job Video Dubbing." });
       }
       return res.json({ success: true, job });
     } catch (error) {
       console.error("[VideoDubbing] Lỗi khi hủy job:", error);
-      return res.status(500).json({ error: "Không thể hủy job Video Dubbing." });
+      return res
+        .status(500)
+        .json({ error: "Không thể hủy job Video Dubbing." });
     }
   });
 
@@ -1645,7 +2067,9 @@ export function createVideoDubbingRouter(
       await masterCoordinator?.cancel(req.params.jobId);
       const deleted = await videoDubbingManager.deleteJob(req.params.jobId);
       if (!deleted) {
-        return res.status(404).json({ error: "Không tìm thấy job Video Dubbing." });
+        return res
+          .status(404)
+          .json({ error: "Không tìm thấy job Video Dubbing." });
       }
       return res.json({ success: true });
     } catch (error) {

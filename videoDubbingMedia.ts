@@ -25,7 +25,11 @@ import {
   VideoDubbingTextOverlayCue,
 } from "./src/types/videoDubbing";
 import { VideoDubbingManager } from "./videoDubbingManager";
-import { createSubtitleFontFaceCss, getSupportedSubtitleFontFamilies, quoteCssFontFamily } from "./videoDubbingFonts";
+import {
+  createSubtitleFontFaceCss,
+  getSupportedSubtitleFontFamilies,
+  quoteCssFontFamily,
+} from "./videoDubbingFonts";
 
 const AUDIO_SAMPLE_RATE = 48_000;
 const MAX_GAIN_PERCENT = 200;
@@ -89,13 +93,7 @@ const OVERLAY_POSITIONS = new Set<VideoDubbingOverlayPosition>([
   "bottom-center",
   "bottom-right",
 ]);
-const END_SCENE_ASPECT_RATIOS = new Set([
-  "16:9",
-  "9:16",
-  "1:1",
-  "4:3",
-  "21:9",
-]);
+const END_SCENE_ASPECT_RATIOS = new Set(["16:9", "9:16", "1:1", "4:3", "21:9"]);
 
 interface ProbeStream {
   codec_type?: string;
@@ -194,7 +192,8 @@ class PersistentChromiumPage {
         return;
       } catch (error) {
         lastError = error;
-        if (this.browser?.connected) await this.browser.close().catch(() => undefined);
+        if (this.browser?.connected)
+          await this.browser.close().catch(() => undefined);
         this.browser = null;
         this.page = null;
       }
@@ -224,32 +223,38 @@ class PersistentChromiumPage {
     }
     await this.page.evaluate(async () => {
       await (document.fonts ? document.fonts.ready : Promise.resolve());
-      await Promise.all(Array.from(document.images).map((image) =>
-        image.complete
-          ? Promise.resolve()
-          : new Promise<void>((resolve) => {
-              image.addEventListener("load", () => resolve(), { once: true });
-              image.addEventListener("error", () => resolve(), { once: true });
-            }),
-      ));
+      await Promise.all(
+        Array.from(document.images).map((image) =>
+          image.complete
+            ? Promise.resolve()
+            : new Promise<void>((resolve) => {
+                image.addEventListener("load", () => resolve(), { once: true });
+                image.addEventListener("error", () => resolve(), {
+                  once: true,
+                });
+              }),
+        ),
+      );
       await new Promise<void>((resolve) =>
         requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
       );
     });
     const stage = await this.page.$("#video-subtitle-stage");
     if (!stage) throw new Error("Không tìm thấy container phụ đề để chụp PNG.");
-    return await stage.screenshot({
+    return (await stage.screenshot({
       type: "png",
       omitBackground: true,
       encoding: "binary",
       captureBeyondViewport: false,
-    }) as Buffer;
+    })) as Buffer;
   }
 
   async close(): Promise<void> {
-    if (this.page && !this.page.isClosed()) await this.page.close().catch(() => undefined);
+    if (this.page && !this.page.isClosed())
+      await this.page.close().catch(() => undefined);
     this.page = null;
-    if (this.browser?.connected) await this.browser.close().catch(() => undefined);
+    if (this.browser?.connected)
+      await this.browser.close().catch(() => undefined);
     this.browser = null;
   }
 }
@@ -296,7 +301,9 @@ export class VideoDubbingMediaCoordinator {
     const mixedAudioPath = this.requireMixedAudio(jobId, job);
     const settings = this.validateOverlaySettings(input, job);
     if (settings.coverEnabled && !this.manager.getOverlayCoverPath(jobId)) {
-      throw new Error("Hãy chọn và tải ảnh cover lên trước khi bật cover đầu video.");
+      throw new Error(
+        "Hãy chọn và tải ảnh cover lên trước khi bật cover đầu video.",
+      );
     }
     if (settings.logoEnabled && !this.manager.getOverlayLogoPath(jobId)) {
       throw new Error("Hãy chọn và tải logo lên trước khi bật chèn logo.");
@@ -310,19 +317,25 @@ export class VideoDubbingMediaCoordinator {
     const task = this.createTask(jobId, "videoExport", {
       status: "running",
       phase:
-        settings.coverEnabled || settings.logoEnabled || settings.subtitlesEnabled || Boolean(settings.textOverlays?.length) || settings.endScene?.enabled || settings.exportQuality === "low" || settings.exportQuality === "medium"
+        settings.coverEnabled ||
+        settings.logoEnabled ||
+        settings.subtitlesEnabled ||
+        Boolean(settings.textOverlays?.length) ||
+        settings.endScene?.enabled ||
+        settings.exportQuality === "low" ||
+        settings.exportQuality === "medium"
           ? "rendering"
           : "remuxing",
       progressPercent: 0,
       detail: settings.endScene?.enabled
         ? "Đang chuẩn bị render End Scene và các overlay"
         : settings.subtitlesEnabled
-        ? "Đang chuẩn bị Chromium render phụ đề trong suốt"
-        : settings.coverEnabled
-          ? "Đang chuẩn bị ghép cover vào các frame đầu video"
-        : settings.logoEnabled
-          ? "Đang chuẩn bị ghép logo và mã hóa video"
-          : "Đang remux video và audio final mix",
+          ? "Đang chuẩn bị Chromium render phụ đề trong suốt"
+          : settings.coverEnabled
+            ? "Đang chuẩn bị ghép cover vào các frame đầu video"
+            : settings.logoEnabled
+              ? "Đang chuẩn bị ghép logo và mã hóa video"
+              : "Đang remux video và audio final mix",
       startedAtMs,
       completedAtMs: undefined,
       elapsedSeconds: 0,
@@ -330,12 +343,7 @@ export class VideoDubbingMediaCoordinator {
       sizeBytes: previous?.sizeBytes,
     });
     const active = this.registerTask(jobId, "videoExport");
-    active.operation = this.runExport(
-      job,
-      active,
-      mixedAudioPath,
-      settings,
-    );
+    active.operation = this.runExport(job, active, mixedAudioPath, settings);
     return { ...task };
   }
 
@@ -375,7 +383,9 @@ export class VideoDubbingMediaCoordinator {
     this.assertNoActiveTask(jobId);
     const settings = this.validateOverlaySettings(input, job);
     if (settings.coverEnabled && !this.manager.getOverlayCoverPath(jobId)) {
-      throw new Error("Hãy tải ảnh cover vào job trước khi bật cover đầu video.");
+      throw new Error(
+        "Hãy tải ảnh cover vào job trước khi bật cover đầu video.",
+      );
     }
     if (settings.logoEnabled && !this.manager.getOverlayLogoPath(jobId)) {
       throw new Error("Hãy tải logo vào job trước khi bật chèn logo.");
@@ -392,9 +402,7 @@ export class VideoDubbingMediaCoordinator {
     this.requireReadyJob(jobId);
     this.assertNoActiveTask(jobId);
     const extension =
-      typeof extensionInput === "string"
-        ? extensionInput.toLowerCase()
-        : "";
+      typeof extensionInput === "string" ? extensionInput.toLowerCase() : "";
     if (![".png", ".jpg", ".jpeg", ".webp"].includes(extension)) {
       throw new Error("Logo chỉ hỗ trợ PNG, JPG hoặc WebP.");
     }
@@ -440,7 +448,8 @@ export class VideoDubbingMediaCoordinator {
   ): Promise<VideoDubbingJob> {
     this.requireReadyJob(jobId);
     this.assertNoActiveTask(jobId);
-    const extension = typeof extensionInput === "string" ? extensionInput.toLowerCase() : "";
+    const extension =
+      typeof extensionInput === "string" ? extensionInput.toLowerCase() : "";
     if (![".png", ".jpg", ".jpeg", ".webp"].includes(extension)) {
       throw new Error("Ảnh cover chỉ hỗ trợ PNG, JPG hoặc WebP.");
     }
@@ -495,13 +504,17 @@ export class VideoDubbingMediaCoordinator {
     request: Readable,
     extensionInput: unknown,
   ): Promise<string> {
-    const extension = typeof extensionInput === "string" ? extensionInput.toLowerCase() : "";
+    const extension =
+      typeof extensionInput === "string" ? extensionInput.toLowerCase() : "";
     if (![".png", ".jpg", ".jpeg", ".webp"].includes(extension)) {
       throw new Error("Logo chỉ hỗ trợ PNG, JPG hoặc WebP.");
     }
     const directory = path.resolve(assetsDirectory);
     await fs.promises.mkdir(directory, { recursive: true });
-    const temporaryPath = path.join(directory, `.overlay-logo-${randomBytes(8).toString("hex")}.upload`);
+    const temporaryPath = path.join(
+      directory,
+      `.overlay-logo-${randomBytes(8).toString("hex")}.upload`,
+    );
     let receivedBytes = 0;
     try {
       const sizeLimiter = new Transform({
@@ -514,11 +527,19 @@ export class VideoDubbingMediaCoordinator {
           callback(null, chunk);
         },
       });
-      await pipeline(request, sizeLimiter, fs.createWriteStream(temporaryPath, { flags: "wx" }));
+      await pipeline(
+        request,
+        sizeLimiter,
+        fs.createWriteStream(temporaryPath, { flags: "wx" }),
+      );
       if (receivedBytes === 0) throw new Error("Tệp logo rỗng.");
       this.assertLogoImage(temporaryPath, extension);
       const fileName = `overlay-logo${extension}`;
-      this.publishFile(temporaryPath, path.join(directory, fileName), directory);
+      this.publishFile(
+        temporaryPath,
+        path.join(directory, fileName),
+        directory,
+      );
       return fileName;
     } catch (error) {
       await fs.promises.rm(temporaryPath, { force: true });
@@ -560,21 +581,39 @@ export class VideoDubbingMediaCoordinator {
     const job = this.manager.getJob(jobId);
     const directory = this.manager.getJobDirectory(jobId);
     if (!job || !directory) return null;
-    const filePath = path.join(directory, job.exportedVideoFileName || "output.mp4");
+    const filePath = path.join(
+      directory,
+      job.exportedVideoFileName || "output.mp4",
+    );
     return fs.existsSync(filePath) && fs.statSync(filePath).size > 0
       ? filePath
       : null;
   }
 
-  async checkExportConcatCompatibility(jobIdsInput: unknown, qualityInput: unknown = "high", willRenderVideoInput = true): Promise<{ compatible: boolean; message: string }> {
-    if (!Array.isArray(jobIdsInput) || jobIdsInput.length < 2 || jobIdsInput.some((id) => typeof id !== "string")) {
-      throw new Error("Cần ít nhất hai video đã lưu để kiểm tra khả năng ghép.");
+  async checkExportConcatCompatibility(
+    jobIdsInput: unknown,
+    qualityInput: unknown = "high",
+    willRenderVideoInput = true,
+  ): Promise<{ compatible: boolean; message: string }> {
+    if (
+      !Array.isArray(jobIdsInput) ||
+      jobIdsInput.length < 2 ||
+      jobIdsInput.some((id) => typeof id !== "string")
+    ) {
+      throw new Error(
+        "Cần ít nhất hai video đã lưu để kiểm tra khả năng ghép.",
+      );
     }
     const jobIds = [...new Set(jobIdsInput as string[])];
-    if (jobIds.length !== jobIdsInput.length) throw new Error("Danh sách video kiểm tra bị trùng.");
-    const quality: VideoDubbingExportQuality = qualityInput === "source" || qualityInput === "low" || qualityInput === "medium" || qualityInput === "high"
-      ? qualityInput
-      : "high";
+    if (jobIds.length !== jobIdsInput.length)
+      throw new Error("Danh sách video kiểm tra bị trùng.");
+    const quality: VideoDubbingExportQuality =
+      qualityInput === "source" ||
+      qualityInput === "low" ||
+      qualityInput === "medium" ||
+      qualityInput === "high"
+        ? qualityInput
+        : "high";
     const willRenderVideo = willRenderVideoInput !== false;
     const jobs = jobIds.map((jobId) => {
       const job = this.manager.getJob(jobId);
@@ -590,29 +629,61 @@ export class VideoDubbingMediaCoordinator {
       operation: Promise.resolve(),
       temporaryFiles: new Set(),
     };
-    const probes = await Promise.all(jobs.map((job) => this.probe(this.requireVideoPath(job.id), active)));
-    const baseline = probes[0].streams?.find((stream) => stream.codec_type === "video");
-    if (!baseline || !baseline.width || !baseline.height || !baseline.r_frame_rate || !baseline.time_base) {
-      return { compatible: false, message: "Không đọc đủ thông số video nguồn để xác nhận khả năng ghép." };
+    const probes = await Promise.all(
+      jobs.map((job) => this.probe(this.requireVideoPath(job.id), active)),
+    );
+    const baseline = probes[0].streams?.find(
+      (stream) => stream.codec_type === "video",
+    );
+    if (
+      !baseline ||
+      !baseline.width ||
+      !baseline.height ||
+      !baseline.r_frame_rate ||
+      !baseline.time_base
+    ) {
+      return {
+        compatible: false,
+        message: "Không đọc đủ thông số video nguồn để xác nhận khả năng ghép.",
+      };
     }
     for (let index = 1; index < probes.length; index++) {
-      const candidate = probes[index].streams?.find((stream) => stream.codec_type === "video");
+      const candidate = probes[index].streams?.find(
+        (stream) => stream.codec_type === "video",
+      );
       const expectedCodec = (probe: MediaProbe) => {
-        const codec = probe.streams?.find((stream) => stream.codec_type === "video")?.codec_name;
+        const codec = probe.streams?.find(
+          (stream) => stream.codec_type === "video",
+        )?.codec_name;
         if (quality === "high" && !willRenderVideo) return codec || "unknown";
-        return quality === "high" ? "h264" : codec === "hevc" || codec === "h265" ? "hevc" : "h264";
+        return quality === "high"
+          ? "h264"
+          : codec === "hevc" || codec === "h265"
+            ? "hevc"
+            : "h264";
       };
-      if (!candidate || candidate.width !== baseline.width || candidate.height !== baseline.height ||
-          candidate.r_frame_rate !== baseline.r_frame_rate || candidate.avg_frame_rate !== baseline.avg_frame_rate ||
-          candidate.time_base !== baseline.time_base || expectedCodec(probes[index]) !== expectedCodec(probes[0])) {
+      if (
+        !candidate ||
+        candidate.width !== baseline.width ||
+        candidate.height !== baseline.height ||
+        candidate.r_frame_rate !== baseline.r_frame_rate ||
+        candidate.avg_frame_rate !== baseline.avg_frame_rate ||
+        candidate.time_base !== baseline.time_base ||
+        expectedCodec(probes[index]) !== expectedCodec(probes[0])
+      ) {
         return {
           compatible: false,
           message: `${jobs[index].fileName} khác codec đầu ra dự kiến, độ phân giải, FPS hoặc time base so với ${jobs[0].fileName}; ghép stream-copy có thể không chính xác.`,
         };
       }
-      if (quality === "high" && !willRenderVideo &&
-          (candidate.pix_fmt !== baseline.pix_fmt || candidate.profile !== baseline.profile ||
-           candidate.level !== baseline.level || candidate.extradata_hash !== baseline.extradata_hash)) {
+      if (
+        quality === "high" &&
+        !willRenderVideo &&
+        (candidate.pix_fmt !== baseline.pix_fmt ||
+          candidate.profile !== baseline.profile ||
+          candidate.level !== baseline.level ||
+          candidate.extradata_hash !== baseline.extradata_hash)
+      ) {
         return {
           compatible: false,
           message: `${jobs[index].fileName} có cấu hình codec nguồn khác ${jobs[0].fileName}; ghép stream-copy có thể không chính xác.`,
@@ -625,17 +696,29 @@ export class VideoDubbingMediaCoordinator {
     };
   }
 
-  async concatExportedVideos(jobIdsInput: unknown): Promise<{ jobId: string; fileName: string; sizeBytes: number }> {
-    if (!Array.isArray(jobIdsInput) || jobIdsInput.length < 2 || jobIdsInput.some((id) => typeof id !== "string")) {
+  async concatExportedVideos(
+    jobIdsInput: unknown,
+  ): Promise<{ jobId: string; fileName: string; sizeBytes: number }> {
+    if (
+      !Array.isArray(jobIdsInput) ||
+      jobIdsInput.length < 2 ||
+      jobIdsInput.some((id) => typeof id !== "string")
+    ) {
       throw new Error("Cần ít nhất hai job đã export để ghép nối.");
     }
     const jobIds = [...new Set(jobIdsInput as string[])];
-    if (jobIds.length !== jobIdsInput.length) throw new Error("Danh sách job ghép nối bị trùng.");
+    if (jobIds.length !== jobIdsInput.length)
+      throw new Error("Danh sách job ghép nối bị trùng.");
 
     const entries = jobIds.map((jobId) => {
       const job = this.manager.getJob(jobId);
       const filePath = this.getVideoExportPath(jobId);
-      if (!job || job.status !== "completed" || job.videoExport?.status !== "completed" || !filePath) {
+      if (
+        !job ||
+        job.status !== "completed" ||
+        job.videoExport?.status !== "completed" ||
+        !filePath
+      ) {
         throw new Error(`Job ${jobId} chưa có video export hoàn tất.`);
       }
       return { job, filePath };
@@ -648,64 +731,133 @@ export class VideoDubbingMediaCoordinator {
       operation: Promise.resolve(),
       temporaryFiles: new Set(),
     };
-    const probes = await Promise.all(entries.map(({ filePath }) => this.probe(filePath, active)));
-    const streamSignature = (probe: MediaProbe) => JSON.stringify((probe.streams || []).map((stream) => ({
-      codec_type: stream.codec_type,
-      codec_name: stream.codec_name,
-      width: stream.width,
-      height: stream.height,
-      pix_fmt: stream.pix_fmt,
-      profile: stream.profile,
-      level: stream.level,
-      sample_rate: stream.sample_rate,
-      channels: stream.channels,
-      channel_layout: stream.channel_layout,
-      extradata_hash: stream.extradata_hash,
-      r_frame_rate: stream.r_frame_rate,
-      avg_frame_rate: stream.avg_frame_rate,
-      time_base: stream.time_base,
-    })));
+    const probes = await Promise.all(
+      entries.map(({ filePath }) => this.probe(filePath, active)),
+    );
+    const streamSignature = (probe: MediaProbe) =>
+      JSON.stringify(
+        (probe.streams || []).map((stream) => ({
+          codec_type: stream.codec_type,
+          codec_name: stream.codec_name,
+          width: stream.width,
+          height: stream.height,
+          pix_fmt: stream.pix_fmt,
+          profile: stream.profile,
+          level: stream.level,
+          sample_rate: stream.sample_rate,
+          channels: stream.channels,
+          channel_layout: stream.channel_layout,
+          extradata_hash: stream.extradata_hash,
+          r_frame_rate: stream.r_frame_rate,
+          avg_frame_rate: stream.avg_frame_rate,
+          time_base: stream.time_base,
+        })),
+      );
     const expectedSignature = streamSignature(probes[0]);
-    if (!probes[0].streams?.some((stream) => stream.codec_type === "video") ||
-        !probes[0].streams?.some((stream) => stream.codec_type === "audio") ||
-        probes.some((probe) => streamSignature(probe) !== expectedSignature)) {
-      throw new Error("Các video có thông số video/audio khác nhau nên không thể ghép stream-copy. Không có video nào bị encode lại.");
+    if (
+      !probes[0].streams?.some((stream) => stream.codec_type === "video") ||
+      !probes[0].streams?.some((stream) => stream.codec_type === "audio") ||
+      probes.some((probe) => streamSignature(probe) !== expectedSignature)
+    ) {
+      throw new Error(
+        "Các video có thông số video/audio khác nhau nên không thể ghép stream-copy. Không có video nào bị encode lại.",
+      );
     }
 
     const directory = this.requireDirectory(entries[0].job.id);
-    const safeBaseName = path.parse(entries[0].job.fileName).name
-      .replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_")
-      .replace(/[. ]+$/g, "") || "video";
+    const safeBaseName =
+      path
+        .parse(entries[0].job.fileName)
+        .name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_")
+        .replace(/[. ]+$/g, "") || "video";
     let outputPath = path.join(directory, `${safeBaseName}_joined.mp4`);
     let suffix = 1;
-    while (fs.existsSync(outputPath)) outputPath = path.join(directory, `${safeBaseName}_joined (${suffix++}).mp4`);
-    const temporaryOutput = path.join(directory, `.joined-${randomBytes(8).toString("hex")}.mp4`);
-    const concatListPath = path.join(directory, `.concat-${randomBytes(8).toString("hex")}.txt`);
-    const quoteConcatPath = (filePath: string) => `file '${filePath.replace(/\\/g, "/").replace(/'/g, "'\\''")}'`;
-    await fs.promises.writeFile(concatListPath, `${entries.map(({ filePath }) => quoteConcatPath(filePath)).join("\n")}\n`, "utf8");
+    while (fs.existsSync(outputPath))
+      outputPath = path.join(
+        directory,
+        `${safeBaseName}_joined (${suffix++}).mp4`,
+      );
+    const temporaryOutput = path.join(
+      directory,
+      `.joined-${randomBytes(8).toString("hex")}.mp4`,
+    );
+    const concatListPath = path.join(
+      directory,
+      `.concat-${randomBytes(8).toString("hex")}.txt`,
+    );
+    const quoteConcatPath = (filePath: string) =>
+      `file '${filePath.replace(/\\/g, "/").replace(/'/g, "'\\''")}'`;
+    await fs.promises.writeFile(
+      concatListPath,
+      `${entries.map(({ filePath }) => quoteConcatPath(filePath)).join("\n")}\n`,
+      "utf8",
+    );
     try {
       await new Promise<void>((resolve, reject) => {
-        const child = spawn(this.options.ffmpegPath, [
-          "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
-          "-f", "concat", "-safe", "0", "-i", concatListPath,
-          "-map", "0", "-c", "copy", "-movflags", "+faststart", temporaryOutput,
-        ], { shell: false, windowsHide: true, stdio: ["ignore", "ignore", "pipe"] });
+        const child = spawn(
+          this.options.ffmpegPath,
+          [
+            "-nostdin",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-y",
+            "-f",
+            "concat",
+            "-safe",
+            "0",
+            "-i",
+            concatListPath,
+            "-map",
+            "0",
+            "-c",
+            "copy",
+            "-movflags",
+            "+faststart",
+            temporaryOutput,
+          ],
+          {
+            shell: false,
+            windowsHide: true,
+            stdio: ["ignore", "ignore", "pipe"],
+          },
+        );
         let stderr = "";
         const timeout = setTimeout(() => child.kill(), MAX_MEDIA_TASK_MS);
         child.stderr!.setEncoding("utf8");
-        child.stderr!.on("data", (chunk: string) => { stderr = (stderr + chunk).slice(-PROCESS_OUTPUT_LIMIT); });
-        child.once("error", (error) => { clearTimeout(timeout); reject(new Error(`Không thể chạy FFmpeg concat: ${error.message}`)); });
+        child.stderr!.on("data", (chunk: string) => {
+          stderr = (stderr + chunk).slice(-PROCESS_OUTPUT_LIMIT);
+        });
+        child.once("error", (error) => {
+          clearTimeout(timeout);
+          reject(new Error(`Không thể chạy FFmpeg concat: ${error.message}`));
+        });
         child.once("close", (code) => {
           clearTimeout(timeout);
           if (code === 0) resolve();
-          else reject(new Error(`FFmpeg không thể ghép video bằng stream copy${stderr ? `: ${stderr.trim()}` : "."}`));
+          else
+            reject(
+              new Error(
+                `FFmpeg không thể ghép video bằng stream copy${stderr ? `: ${stderr.trim()}` : "."}`,
+              ),
+            );
         });
       });
-      this.assertOutputExists(temporaryOutput, "FFmpeg không tạo được video ghép nối.");
+      this.assertOutputExists(
+        temporaryOutput,
+        "FFmpeg không tạo được video ghép nối.",
+      );
       const outputProbe = await this.probe(temporaryOutput, active);
-      if (streamSignature(outputProbe) !== expectedSignature) throw new Error("Video ghép nối không vượt qua xác minh stream; file nguồn vẫn được giữ nguyên.");
+      if (streamSignature(outputProbe) !== expectedSignature)
+        throw new Error(
+          "Video ghép nối không vượt qua xác minh stream; file nguồn vẫn được giữ nguyên.",
+        );
       await fs.promises.rename(temporaryOutput, outputPath);
-      return { jobId: entries[0].job.id, fileName: path.basename(outputPath), sizeBytes: fs.statSync(outputPath).size };
+      return {
+        jobId: entries[0].job.id,
+        fileName: path.basename(outputPath),
+        sizeBytes: fs.statSync(outputPath).size,
+      };
     } finally {
       await Promise.all([
         fs.promises.rm(concatListPath, { force: true }),
@@ -715,12 +867,20 @@ export class VideoDubbingMediaCoordinator {
   }
 
   getConcatenatedVideoPath(jobId: string, fileName: unknown): string | null {
-    if (typeof fileName !== "string" || path.basename(fileName) !== fileName || !fileName.endsWith(".mp4")) return null;
+    if (
+      typeof fileName !== "string" ||
+      path.basename(fileName) !== fileName ||
+      !fileName.endsWith(".mp4")
+    )
+      return null;
     const directory = this.manager.getJobDirectory(jobId);
     if (!directory) return null;
     const filePath = path.resolve(directory, fileName);
-    if (!filePath.startsWith(`${path.resolve(directory)}${path.sep}`)) return null;
-    return fs.existsSync(filePath) && fs.statSync(filePath).isFile() && fs.statSync(filePath).size > 0
+    if (!filePath.startsWith(`${path.resolve(directory)}${path.sep}`))
+      return null;
+    return fs.existsSync(filePath) &&
+      fs.statSync(filePath).isFile() &&
+      fs.statSync(filePath).size > 0
       ? filePath
       : null;
   }
@@ -730,11 +890,12 @@ export class VideoDubbingMediaCoordinator {
     if (!directory || !fs.existsSync(directory)) {
       throw new Error("Không tìm thấy thư mục lưu video đã export.");
     }
-    const command = process.platform === "win32"
-      ? "explorer.exe"
-      : process.platform === "darwin"
-        ? "open"
-        : "xdg-open";
+    const command =
+      process.platform === "win32"
+        ? "explorer.exe"
+        : process.platform === "darwin"
+          ? "open"
+          : "xdg-open";
     const child = spawn(command, [directory], {
       detached: true,
       stdio: "ignore",
@@ -791,23 +952,25 @@ export class VideoDubbingMediaCoordinator {
         !settings.ttsMaster.muted &&
         settings.ttsMaster.volumePercent > 0) ||
       (originalGain !== undefined && originalGain > 0) ||
-      (["vocals", "instrumental"] as const).some(
-        (track) => {
-          const recordedSize =
-            track === "vocals"
-              ? job.separation?.vocalsSizeBytes
-              : job.separation?.instrumentalSizeBytes;
-          const filePath = path.join(directory, `${track}.wav`);
-          return (
-            !settings[track].muted &&
-            settings[track].volumePercent > 0 &&
-            Boolean(recordedSize && recordedSize > 44) &&
-            fs.existsSync(filePath) &&
-            fs.statSync(filePath).size > 44
-          );
-        },
-      );
-    if (!hasEnabledTrack && originalGain === undefined && job.metadata?.audioCodec) {
+      (["vocals", "instrumental"] as const).some((track) => {
+        const recordedSize =
+          track === "vocals"
+            ? job.separation?.vocalsSizeBytes
+            : job.separation?.instrumentalSizeBytes;
+        const filePath = path.join(directory, `${track}.wav`);
+        return (
+          !settings[track].muted &&
+          settings[track].volumePercent > 0 &&
+          Boolean(recordedSize && recordedSize > 44) &&
+          fs.existsSync(filePath) &&
+          fs.statSync(filePath).size > 44
+        );
+      });
+    if (
+      !hasEnabledTrack &&
+      originalGain === undefined &&
+      job.metadata?.audioCodec
+    ) {
       originalGain = 100;
     }
     if (!hasEnabledTrack && !(originalGain !== undefined && originalGain > 0)) {
@@ -847,7 +1010,8 @@ export class VideoDubbingMediaCoordinator {
   ): VideoDubbingOverlaySettings {
     const saved = job.overlaySettings || DEFAULT_OVERLAY_SETTINGS;
     if (!input || typeof input !== "object") {
-      if (input !== undefined) throw new Error("Cấu hình logo/phụ đề không hợp lệ.");
+      if (input !== undefined)
+        throw new Error("Cấu hình logo/phụ đề không hợp lệ.");
       return {
         ...saved,
         subtitles: saved.subtitles.map((cue) => ({ ...cue })),
@@ -866,7 +1030,9 @@ export class VideoDubbingMediaCoordinator {
         value < minimum ||
         value > maximum
       ) {
-        throw new Error(`${label} phải nằm trong khoảng ${minimum}–${maximum}.`);
+        throw new Error(
+          `${label} phải nằm trong khoảng ${minimum}–${maximum}.`,
+        );
       }
       return value;
     };
@@ -899,11 +1065,17 @@ export class VideoDubbingMediaCoordinator {
     }
     const logoEnabled = values.logoEnabled ?? saved.logoEnabled;
     const subtitlesEnabled = values.subtitlesEnabled ?? saved.subtitlesEnabled;
-    if (typeof logoEnabled !== "boolean" || typeof subtitlesEnabled !== "boolean") {
+    if (
+      typeof logoEnabled !== "boolean" ||
+      typeof subtitlesEnabled !== "boolean"
+    ) {
       throw new Error("Trạng thái bật/tắt logo hoặc phụ đề không hợp lệ.");
     }
-    const exportQualityValue = values.exportQuality ?? saved.exportQuality ?? "high";
-    if (!["source", "low", "medium", "high"].includes(String(exportQualityValue))) {
+    const exportQualityValue =
+      values.exportQuality ?? saved.exportQuality ?? "high";
+    if (
+      !["source", "low", "medium", "high"].includes(String(exportQualityValue))
+    ) {
       throw new Error("Chất lượng export không hợp lệ.");
     }
     const subtitleFontFamily =
@@ -928,16 +1100,27 @@ export class VideoDubbingMediaCoordinator {
       }
       return selected;
     };
-    const textCaseValue = (value: unknown, fallback: TextCaseValue, label: string): TextCaseValue => {
+    const textCaseValue = (
+      value: unknown,
+      fallback: TextCaseValue,
+      label: string,
+    ): TextCaseValue => {
       const selected = value ?? fallback;
-      if (selected !== "none" && selected !== "uppercase" && selected !== "lowercase" && selected !== "capitalize") {
+      if (
+        selected !== "none" &&
+        selected !== "uppercase" &&
+        selected !== "lowercase" &&
+        selected !== "capitalize"
+      ) {
         throw new Error(`${label} không hợp lệ.`);
       }
       return selected;
     };
     const inputCues = values.subtitles ?? saved.subtitles;
     if (!Array.isArray(inputCues) || inputCues.length > 10_000) {
-      throw new Error("Danh sách phụ đề không hợp lệ hoặc vượt quá 10.000 dòng.");
+      throw new Error(
+        "Danh sách phụ đề không hợp lệ hoặc vượt quá 10.000 dòng.",
+      );
     }
     let totalTextLength = 0;
     const subtitles: VideoDubbingSubtitleCue[] = inputCues.map((cue) => {
@@ -965,9 +1148,12 @@ export class VideoDubbingMediaCoordinator {
         "Thời điểm kết thúc phụ đề",
       );
       if (endTime <= startTime) {
-        throw new Error("Thời điểm kết thúc phụ đề phải sau thời điểm bắt đầu.");
+        throw new Error(
+          "Thời điểm kết thúc phụ đề phải sau thời điểm bắt đầu.",
+        );
       }
       return {
+        ...cue,
         startTime,
         endTime,
         text: values.text,
@@ -978,70 +1164,160 @@ export class VideoDubbingMediaCoordinator {
       maximumDuration: number,
       label: string,
     ): VideoDubbingTextOverlayCue[] => {
-      if (!Array.isArray(inputTextOverlays) || inputTextOverlays.length > 1_000) {
-        throw new Error(`Danh sách ${label} không hợp lệ hoặc vượt quá 1.000 clip.`);
+      if (
+        !Array.isArray(inputTextOverlays) ||
+        inputTextOverlays.length > 1_000
+      ) {
+        throw new Error(
+          `Danh sách ${label} không hợp lệ hoặc vượt quá 1.000 clip.`,
+        );
       }
-      const normalized: VideoDubbingTextOverlayCue[] = inputTextOverlays.map((cue): VideoDubbingTextOverlayCue => {
-        if (!cue || typeof cue !== "object") throw new Error("Text clip không hợp lệ.");
-        const item = cue as Record<string, unknown>;
-        if (typeof item.text !== "string" || item.text.length > 10_000) throw new Error("Nội dung text clip không hợp lệ.");
-        if (item.kind !== undefined && item.kind !== "text" && item.kind !== "character-card") {
-          throw new Error("Loại text clip không hợp lệ.");
-        }
-        if (item.characterRole !== undefined && (typeof item.characterRole !== "string" || item.characterRole.length > 10_000)) {
-          throw new Error("Chức vụ trong card nhân vật không hợp lệ.");
-        }
-        if (typeof item.fontFamily !== "string" || !getSupportedSubtitleFontFamilies().has(item.fontFamily)) throw new Error("Font text clip không được hỗ trợ.");
-        if (item.textAlign !== undefined && item.textAlign !== "left" && item.textAlign !== "center" && item.textAlign !== "right") {
-          throw new Error("Căn chỉnh text không hợp lệ.");
-        }
-        const startTime = numberInRange(item.startTime, 0, maximumDuration, `Thời điểm bắt đầu ${label}`);
-        const endTime = numberInRange(item.endTime, 0, maximumDuration, `Thời điểm kết thúc ${label}`);
-        if (endTime <= startTime) throw new Error("Thời điểm kết thúc text phải sau thời điểm bắt đầu.");
-        return {
-          kind: item.kind === "character-card" ? "character-card" : "text",
-          characterRole: item.kind === "character-card"
-            ? typeof item.characterRole === "string" ? item.characterRole : ""
-            : undefined,
-          characterRoleFontSize: item.kind === "character-card"
-            ? numberInRange(item.characterRoleFontSize ?? Math.max(8, Math.round(Number(item.fontSize) * 0.7)), 8, 160, "Cỡ chữ chức vụ")
-            : undefined,
-          startTime,
-          endTime,
-          text: item.text,
-          trackId: typeof item.trackId === "string" && item.trackId.length <= 100
-            ? item.trackId
-            : undefined,
-          extendToVideoEnd: booleanValue(item.extendToVideoEnd, false, "Hiển thị text đến hết video"),
-          isTitle: booleanValue(item.isTitle, false, "Text tiêu đề"),
-          enabled: booleanValue(item.enabled, true, "Trạng thái tiêu đề"),
-          textAlign: item.textAlign === "left" || item.textAlign === "center" || item.textAlign === "right"
-            ? item.textAlign
-            : undefined,
-          fontSize: numberInRange(item.fontSize, 8, 160, "Cỡ chữ text"),
-          fontFamily: item.fontFamily,
-          color: color(item.color, "#ffffff", "Màu chữ text"),
-          bold: booleanValue(item.bold, false, "Text đậm"),
-          italic: booleanValue(item.italic, false, "Text nghiêng"),
-          underline: booleanValue(item.underline, false, "Text gạch chân"),
-          textCase: textCaseValue(item.textCase, "none", "Kiểu chữ text"),
-          outlineEnabled: booleanValue(item.outlineEnabled, false, "Outline text"),
-          outlineColor: color(item.outlineColor, "#000000", "Màu outline text"),
-          outlineWidthPx: numberInRange(item.outlineWidthPx ?? 2, 0, 8, "Độ dày outline text"),
-          characterSpacingPx: numberInRange(item.characterSpacingPx ?? 0, 0, 40, "Giãn ký tự text"),
-          lineSpacingPx: numberInRange(item.lineSpacingPx ?? 0, 0, 80, "Giãn dòng text"),
-          position: position(item.position, "middle-center", "Vị trí text"),
-          xPercent: item.xPercent === undefined
-            ? undefined
-            : numberInRange(item.xPercent, 0, 100, "Tọa độ ngang text"),
-          yPercent: item.yPercent === undefined
-            ? undefined
-            : numberInRange(item.yPercent, 0, 100, "Tọa độ dọc text"),
-          backgroundColor: color(item.backgroundColor, "#000000", "Màu nền text"),
-          backgroundTransparent: booleanValue(item.backgroundTransparent, true, "Nền text trong suốt"),
-          paddingPx: numberInRange(item.paddingPx, 0, 40, "Padding text"),
-        };
-      });
+      const normalized: VideoDubbingTextOverlayCue[] = inputTextOverlays.map(
+        (cue): VideoDubbingTextOverlayCue => {
+          if (!cue || typeof cue !== "object")
+            throw new Error("Text clip không hợp lệ.");
+          const item = cue as Record<string, unknown>;
+          if (typeof item.text !== "string" || item.text.length > 10_000)
+            throw new Error("Nội dung text clip không hợp lệ.");
+          if (
+            item.kind !== undefined &&
+            item.kind !== "text" &&
+            item.kind !== "character-card"
+          ) {
+            throw new Error("Loại text clip không hợp lệ.");
+          }
+          if (
+            item.characterRole !== undefined &&
+            (typeof item.characterRole !== "string" ||
+              item.characterRole.length > 10_000)
+          ) {
+            throw new Error("Chức vụ trong card nhân vật không hợp lệ.");
+          }
+          if (
+            typeof item.fontFamily !== "string" ||
+            !getSupportedSubtitleFontFamilies().has(item.fontFamily)
+          )
+            throw new Error("Font text clip không được hỗ trợ.");
+          if (
+            item.textAlign !== undefined &&
+            item.textAlign !== "left" &&
+            item.textAlign !== "center" &&
+            item.textAlign !== "right"
+          ) {
+            throw new Error("Căn chỉnh text không hợp lệ.");
+          }
+          const startTime = numberInRange(
+            item.startTime,
+            0,
+            maximumDuration,
+            `Thời điểm bắt đầu ${label}`,
+          );
+          const endTime = numberInRange(
+            item.endTime,
+            0,
+            maximumDuration,
+            `Thời điểm kết thúc ${label}`,
+          );
+          if (endTime <= startTime)
+            throw new Error(
+              "Thời điểm kết thúc text phải sau thời điểm bắt đầu.",
+            );
+          return {
+            kind: item.kind === "character-card" ? "character-card" : "text",
+            characterRole:
+              item.kind === "character-card"
+                ? typeof item.characterRole === "string"
+                  ? item.characterRole
+                  : ""
+                : undefined,
+            characterRoleFontSize:
+              item.kind === "character-card"
+                ? numberInRange(
+                    item.characterRoleFontSize ??
+                      Math.max(8, Math.round(Number(item.fontSize) * 0.7)),
+                    8,
+                    160,
+                    "Cỡ chữ chức vụ",
+                  )
+                : undefined,
+            startTime,
+            endTime,
+            text: item.text,
+            trackId:
+              typeof item.trackId === "string" && item.trackId.length <= 100
+                ? item.trackId
+                : undefined,
+            extendToVideoEnd: booleanValue(
+              item.extendToVideoEnd,
+              false,
+              "Hiển thị text đến hết video",
+            ),
+            isTitle: booleanValue(item.isTitle, false, "Text tiêu đề"),
+            enabled: booleanValue(item.enabled, true, "Trạng thái tiêu đề"),
+            textAlign:
+              item.textAlign === "left" ||
+              item.textAlign === "center" ||
+              item.textAlign === "right"
+                ? item.textAlign
+                : undefined,
+            fontSize: numberInRange(item.fontSize, 8, 160, "Cỡ chữ text"),
+            fontFamily: item.fontFamily,
+            color: color(item.color, "#ffffff", "Màu chữ text"),
+            bold: booleanValue(item.bold, false, "Text đậm"),
+            italic: booleanValue(item.italic, false, "Text nghiêng"),
+            underline: booleanValue(item.underline, false, "Text gạch chân"),
+            textCase: textCaseValue(item.textCase, "none", "Kiểu chữ text"),
+            outlineEnabled: booleanValue(
+              item.outlineEnabled,
+              false,
+              "Outline text",
+            ),
+            outlineColor: color(
+              item.outlineColor,
+              "#000000",
+              "Màu outline text",
+            ),
+            outlineWidthPx: numberInRange(
+              item.outlineWidthPx ?? 2,
+              0,
+              8,
+              "Độ dày outline text",
+            ),
+            characterSpacingPx: numberInRange(
+              item.characterSpacingPx ?? 0,
+              0,
+              40,
+              "Giãn ký tự text",
+            ),
+            lineSpacingPx: numberInRange(
+              item.lineSpacingPx ?? 0,
+              0,
+              80,
+              "Giãn dòng text",
+            ),
+            position: position(item.position, "middle-center", "Vị trí text"),
+            xPercent:
+              item.xPercent === undefined
+                ? undefined
+                : numberInRange(item.xPercent, 0, 100, "Tọa độ ngang text"),
+            yPercent:
+              item.yPercent === undefined
+                ? undefined
+                : numberInRange(item.yPercent, 0, 100, "Tọa độ dọc text"),
+            backgroundColor: color(
+              item.backgroundColor,
+              "#000000",
+              "Màu nền text",
+            ),
+            backgroundTransparent: booleanValue(
+              item.backgroundTransparent,
+              true,
+              "Nền text trong suốt",
+            ),
+            paddingPx: numberInRange(item.paddingPx, 0, 40, "Padding text"),
+          };
+        },
+      );
       return normalized;
     };
     const textOverlays = normalizeTextOverlays(
@@ -1049,12 +1325,17 @@ export class VideoDubbingMediaCoordinator {
       job.metadata!.durationSeconds,
       "text timeline",
     );
-    const inputEndScene = values.endScene ?? saved.endScene ?? {
-      enabled: false,
-      durationSeconds: 5,
-      textOverlays: [],
-    };
-    if (!inputEndScene || typeof inputEndScene !== "object" || Array.isArray(inputEndScene)) {
+    const inputEndScene = values.endScene ??
+      saved.endScene ?? {
+        enabled: false,
+        durationSeconds: 5,
+        textOverlays: [],
+      };
+    if (
+      !inputEndScene ||
+      typeof inputEndScene !== "object" ||
+      Array.isArray(inputEndScene)
+    ) {
       throw new Error("Cấu hình End Scene không hợp lệ.");
     }
     const endSceneInput = inputEndScene as Record<string, unknown>;
@@ -1066,7 +1347,11 @@ export class VideoDubbingMediaCoordinator {
       throw new Error("Tỉ lệ khung hình End Scene không hợp lệ.");
     }
     const endScene: VideoDubbingEndSceneSettings = {
-      enabled: booleanValue(endSceneInput.enabled, false, "Trạng thái End Scene"),
+      enabled: booleanValue(
+        endSceneInput.enabled,
+        false,
+        "Trạng thái End Scene",
+      ),
       durationSeconds: numberInRange(
         endSceneInput.durationSeconds ?? 5,
         1,
@@ -1076,7 +1361,12 @@ export class VideoDubbingMediaCoordinator {
       aspectRatio: endSceneAspectRatio as VideoDubbingEndSceneAspectRatio,
       textOverlays: normalizeTextOverlays(
         endSceneInput.textOverlays ?? [],
-        numberInRange(endSceneInput.durationSeconds ?? 5, 1, 120, "Thời lượng End Scene"),
+        numberInRange(
+          endSceneInput.durationSeconds ?? 5,
+          1,
+          120,
+          "Thời lượng End Scene",
+        ),
         "text End Scene",
       ),
     };
@@ -1135,12 +1425,12 @@ export class VideoDubbingMediaCoordinator {
         values.subtitleBackgroundMode === "color" ||
         values.subtitleBackgroundMode === "image"
           ? values.subtitleBackgroundMode
-          : saved.subtitleBackgroundMode ??
+          : (saved.subtitleBackgroundMode ??
             (saved.subtitleBackgroundImage
               ? "image"
               : saved.subtitleBackgroundTransparent
                 ? "none"
-                : "color"),
+                : "color")),
       subtitleBold: booleanValue(
         values.subtitleBold,
         saved.subtitleBold ?? false,
@@ -1151,13 +1441,46 @@ export class VideoDubbingMediaCoordinator {
         saved.subtitleItalic ?? false,
         "Nghiêng phụ đề",
       ),
-      subtitleUnderline: booleanValue(values.subtitleUnderline, saved.subtitleUnderline ?? false, "Gạch chân phụ đề"),
-      subtitleTextCase: textCaseValue(values.subtitleTextCase, saved.subtitleTextCase ?? "none", "Kiểu chữ phụ đề"),
-      subtitleOutlineEnabled: booleanValue(values.subtitleOutlineEnabled, saved.subtitleOutlineEnabled ?? false, "Outline phụ đề"),
-      subtitleOutlineColor: color(values.subtitleOutlineColor, saved.subtitleOutlineColor ?? "#000000", "Màu outline phụ đề"),
-      subtitleOutlineWidthPx: numberInRange(values.subtitleOutlineWidthPx ?? saved.subtitleOutlineWidthPx ?? 2, 0, 8, "Độ dày outline phụ đề"),
-      subtitleCharacterSpacingPx: numberInRange(values.subtitleCharacterSpacingPx ?? saved.subtitleCharacterSpacingPx ?? 0, 0, 40, "Giãn ký tự phụ đề"),
-      subtitleLineSpacingPx: numberInRange(values.subtitleLineSpacingPx ?? saved.subtitleLineSpacingPx ?? 0, 0, 80, "Giãn dòng phụ đề"),
+      subtitleUnderline: booleanValue(
+        values.subtitleUnderline,
+        saved.subtitleUnderline ?? false,
+        "Gạch chân phụ đề",
+      ),
+      subtitleTextCase: textCaseValue(
+        values.subtitleTextCase,
+        saved.subtitleTextCase ?? "none",
+        "Kiểu chữ phụ đề",
+      ),
+      subtitleOutlineEnabled: booleanValue(
+        values.subtitleOutlineEnabled,
+        saved.subtitleOutlineEnabled ?? false,
+        "Outline phụ đề",
+      ),
+      subtitleOutlineColor: color(
+        values.subtitleOutlineColor,
+        saved.subtitleOutlineColor ?? "#000000",
+        "Màu outline phụ đề",
+      ),
+      subtitleOutlineWidthPx: numberInRange(
+        values.subtitleOutlineWidthPx ?? saved.subtitleOutlineWidthPx ?? 2,
+        0,
+        8,
+        "Độ dày outline phụ đề",
+      ),
+      subtitleCharacterSpacingPx: numberInRange(
+        values.subtitleCharacterSpacingPx ??
+          saved.subtitleCharacterSpacingPx ??
+          0,
+        0,
+        40,
+        "Giãn ký tự phụ đề",
+      ),
+      subtitleLineSpacingPx: numberInRange(
+        values.subtitleLineSpacingPx ?? saved.subtitleLineSpacingPx ?? 0,
+        0,
+        80,
+        "Giãn dòng phụ đề",
+      ),
       subtitlePaddingPx: numberInRange(
         values.subtitlePaddingPx ?? saved.subtitlePaddingPx ?? 8,
         0,
@@ -1170,6 +1493,7 @@ export class VideoDubbingMediaCoordinator {
         200,
         "Khoảng cách phụ đề",
       ),
+
       subtitlePosition: position(
         values.subtitlePosition,
         saved.subtitlePosition,
@@ -1192,7 +1516,11 @@ export class VideoDubbingMediaCoordinator {
     };
   }
 
-  private assertLogoImage(filePath: string, extension: string, label = "Logo"): void {
+  private assertLogoImage(
+    filePath: string,
+    extension: string,
+    label = "Logo",
+  ): void {
     const header = Buffer.alloc(12);
     const descriptor = fs.openSync(filePath, "r");
     try {
@@ -1202,9 +1530,11 @@ export class VideoDubbingMediaCoordinator {
     }
     const valid =
       (extension === ".png" &&
-        header.subarray(0, 8).equals(
-          Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-        )) ||
+        header
+          .subarray(0, 8)
+          .equals(
+            Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+          )) ||
       ((extension === ".jpg" || extension === ".jpeg") &&
         header[0] === 0xff &&
         header[1] === 0xd8 &&
@@ -1212,7 +1542,10 @@ export class VideoDubbingMediaCoordinator {
       (extension === ".webp" &&
         header.toString("ascii", 0, 4) === "RIFF" &&
         header.toString("ascii", 8, 12) === "WEBP");
-    if (!valid) throw new Error(`Nội dung tệp không khớp định dạng ${label.toLowerCase()} đã chọn.`);
+    if (!valid)
+      throw new Error(
+        `Nội dung tệp không khớp định dạng ${label.toLowerCase()} đã chọn.`,
+      );
   }
 
   private overlayCoordinates(
@@ -1270,10 +1603,10 @@ export class VideoDubbingMediaCoordinator {
   private hasUsableMaster(jobId: string, job: VideoDubbingJob): boolean {
     return Boolean(
       this.manager.getMasterAudioPath(jobId) &&
-        job.masterGeneration?.sizeBytes &&
-        ["completed", "failed", "cancelled"].includes(
-          job.masterGeneration.status,
-        ),
+      job.masterGeneration?.sizeBytes &&
+      ["completed", "failed", "cancelled"].includes(
+        job.masterGeneration.status,
+      ),
     );
   }
 
@@ -1296,13 +1629,13 @@ export class VideoDubbingMediaCoordinator {
   private isFinalMixCurrent(job: VideoDubbingJob): boolean {
     return Boolean(
       job.finalMix &&
-        ["completed", "failed", "cancelled", "interrupted"].includes(
-          job.finalMix.status,
-        ) &&
+      ["completed", "failed", "cancelled", "interrupted"].includes(
+        job.finalMix.status,
+      ) &&
       job.finalMix?.renderedSettings &&
-        JSON.stringify(job.finalMix.renderedSettings) ===
-          JSON.stringify(job.mixerSettings) &&
-        this.getFinalMixPath(job.id),
+      JSON.stringify(job.finalMix.renderedSettings) ===
+        JSON.stringify(job.mixerSettings) &&
+      this.getFinalMixPath(job.id),
     );
   }
 
@@ -1320,7 +1653,9 @@ export class VideoDubbingMediaCoordinator {
         throw new Error(`${label} phải là số hữu hạn.`);
       }
       if (value < 0 || value > MAX_GAIN_PERCENT) {
-        throw new Error(`${label} phải nằm trong khoảng 0–${MAX_GAIN_PERCENT}%.`);
+        throw new Error(
+          `${label} phải nằm trong khoảng 0–${MAX_GAIN_PERCENT}%.`,
+        );
       }
       return value;
     };
@@ -1345,7 +1680,9 @@ export class VideoDubbingMediaCoordinator {
     return value;
   }
 
-  private validateMixerSettingsInput(input: unknown): VideoDubbingMixerSettings {
+  private validateMixerSettingsInput(
+    input: unknown,
+  ): VideoDubbingMixerSettings {
     if (!input || typeof input !== "object") {
       throw new Error("Thiếu cấu hình mixer.");
     }
@@ -1388,7 +1725,9 @@ export class VideoDubbingMediaCoordinator {
     detail: string,
   ): void {
     if (active.kind !== "videoExport") return;
-    const previous = this.getTask(active.jobId, active.kind) as VideoDubbingMediaTask | undefined;
+    const previous = this.getTask(active.jobId, active.kind) as
+      | VideoDubbingMediaTask
+      | undefined;
     if (!previous || !("status" in previous)) return;
     this.createTask(active.jobId, active.kind, {
       ...previous,
@@ -1558,7 +1897,10 @@ export class VideoDubbingMediaCoordinator {
         progressPercent: 95,
         ...volumes,
       });
-      this.assertOutputExists(mixedTemp, "FFmpeg không tạo được bản phối audio.");
+      this.assertOutputExists(
+        mixedTemp,
+        "FFmpeg không tạo được bản phối audio.",
+      );
       const probe = await this.probe(mixedTemp, active);
       this.assertNotCancelled(active);
       const audioStream = probe.streams?.find(
@@ -1584,7 +1926,11 @@ export class VideoDubbingMediaCoordinator {
       const extractionPath = originalIsPresent ? originalFinal : silenceFinal;
       this.publishFile(originalTemp, extractionPath, directory);
       active.temporaryFiles.delete(originalTemp);
-      this.publishFile(mixedTemp, path.join(directory, "mixed-audio.m4a"), directory);
+      this.publishFile(
+        mixedTemp,
+        path.join(directory, "mixed-audio.m4a"),
+        directory,
+      );
       active.temporaryFiles.delete(mixedTemp);
       const previousExport = this.manager.getJob(active.jobId)?.videoExport;
       if (previousExport?.sizeBytes) {
@@ -1645,11 +1991,15 @@ export class VideoDubbingMediaCoordinator {
       track: VideoDubbingMixerTrack | "originalAudio";
       filePath: string;
       volumePercent: number;
-    }> = includeTtsMaster ? [{
-        track: "ttsMaster",
-        filePath: this.requireMaster(active.jobId, job),
-        volumePercent: settings.ttsMaster.volumePercent,
-      }] : [];
+    }> = includeTtsMaster
+      ? [
+          {
+            track: "ttsMaster",
+            filePath: this.requireMaster(active.jobId, job),
+            volumePercent: settings.ttsMaster.volumePercent,
+          },
+        ]
+      : [];
     let originalAudioTemp: string | undefined;
     if (originalAudioVolumePercent !== undefined) {
       originalAudioTemp = path.join(
@@ -1700,7 +2050,10 @@ export class VideoDubbingMediaCoordinator {
         );
       }
       this.assertNotCancelled(active);
-      this.assertOutputExists(originalAudioTemp, "Không thể trích xuất audio gốc.");
+      this.assertOutputExists(
+        originalAudioTemp,
+        "Không thể trích xuất audio gốc.",
+      );
       availableSources.push({
         track: "originalAudio",
         filePath: originalAudioTemp,
@@ -1709,8 +2062,7 @@ export class VideoDubbingMediaCoordinator {
     }
     for (const track of includeSeparatedTracks
       ? (["vocals", "instrumental"] as const)
-      : ([])
-    ) {
+      : []) {
       const filePath = path.join(directory, `${track}.wav`);
       const recordedSize =
         track === "vocals"
@@ -1731,8 +2083,10 @@ export class VideoDubbingMediaCoordinator {
     }
     const included = availableSources.filter(({ track }) => {
       if (track === "originalAudio") {
-        return originalAudioVolumePercent !== undefined &&
-          originalAudioVolumePercent > 0;
+        return (
+          originalAudioVolumePercent !== undefined &&
+          originalAudioVolumePercent > 0
+        );
       }
       const setting = settings[track];
       return !setting.muted && setting.volumePercent > 0;
@@ -1829,7 +2183,9 @@ export class VideoDubbingMediaCoordinator {
         !Number.isFinite(outputDuration) ||
         Math.abs(outputDuration - duration) > 0.1
       ) {
-        throw new Error("Final mix không vượt qua xác minh stream hoặc thời lượng.");
+        throw new Error(
+          "Final mix không vượt qua xác minh stream hoặc thời lượng.",
+        );
       }
       const outputPath = path.join(directory, "mixed-audio.wav");
       this.publishFile(temporaryOutput, outputPath, directory);
@@ -1854,7 +2210,11 @@ export class VideoDubbingMediaCoordinator {
     image: Buffer,
   ): Promise<SubtitleImageBounds | null> {
     const metadata = await sharp(image).metadata();
-    if (metadata.format !== "png" || !metadata.hasAlpha || metadata.channels !== 4) {
+    if (
+      metadata.format !== "png" ||
+      !metadata.hasAlpha ||
+      metadata.channels !== 4
+    ) {
       throw new Error("Ảnh phụ đề không phải PNG RGBA trong suốt.");
     }
     const { data, info } = await sharp(image)
@@ -1873,7 +2233,9 @@ export class VideoDubbingMediaCoordinator {
       (offset) => (data[offset + 3] ?? 255) === 0,
     );
     if (!cornerIsTransparent) {
-      throw new Error("Chromium tạo PNG phụ đề có nền không trong suốt ở vùng ngoài phụ đề.");
+      throw new Error(
+        "Chromium tạo PNG phụ đề có nền không trong suốt ở vùng ngoài phụ đề.",
+      );
     }
 
     let left = info.width;
@@ -1900,7 +2262,9 @@ export class VideoDubbingMediaCoordinator {
 
   private getX264ThreadCount(): number {
     const configured = Number(process.env.VIDEO_DUBBING_X264_THREADS);
-    return Number.isInteger(configured) && configured >= 1 && configured <= MAX_X264_THREADS
+    return Number.isInteger(configured) &&
+      configured >= 1 &&
+      configured <= MAX_X264_THREADS
       ? configured
       : DEFAULT_X264_THREADS;
   }
@@ -1911,15 +2275,23 @@ export class VideoDubbingMediaCoordinator {
       process.env.CHROME_PATH,
       String.raw`C:\Program Files\Google\Chrome\Application\chrome.exe`,
       String.raw`C:\Program Files (x86)\Google\Chrome\Application\chrome.exe`,
-      path.join(process.env.LOCALAPPDATA ?? "", "Google", "Chrome", "Application", "chrome.exe"),
+      path.join(
+        process.env.LOCALAPPDATA ?? "",
+        "Google",
+        "Chrome",
+        "Application",
+        "chrome.exe",
+      ),
       String.raw`C:\Program Files\Microsoft\Edge\Application\msedge.exe`,
       "/usr/bin/google-chrome",
       "/usr/bin/chromium",
       "/usr/bin/chromium-browser",
     ];
-    return candidates.find((candidate): candidate is string =>
-      Boolean(candidate && fs.existsSync(candidate)),
-    ) ?? "";
+    return (
+      candidates.find((candidate): candidate is string =>
+        Boolean(candidate && fs.existsSync(candidate)),
+      ) ?? ""
+    );
   }
 
   private async createTransparentSubtitleOverlay(
@@ -1930,15 +2302,16 @@ export class VideoDubbingMediaCoordinator {
   ): Promise<SubtitlePngOverlay[]> {
     const sourceDuration = job.metadata!.durationSeconds;
     const endSceneEnabled = Boolean(settings.endScene?.enabled);
-    const outputDuration = sourceDuration +
+    const outputDuration =
+      sourceDuration +
       (endSceneEnabled ? settings.endScene!.durationSeconds : 0);
     const exportTextOverlays = [
       ...(settings.textOverlays ?? [])
         .filter((cue) => cue.enabled !== false)
         .map((cue) =>
-        endSceneEnabled && (cue.isTitle || cue.extendToVideoEnd)
-          ? { ...cue, endTime: outputDuration }
-          : cue,
+          endSceneEnabled && (cue.isTitle || cue.extendToVideoEnd)
+            ? { ...cue, endTime: outputDuration }
+            : cue,
         ),
       ...(endSceneEnabled
         ? settings.endScene!.textOverlays.map((cue) => ({
@@ -1949,43 +2322,61 @@ export class VideoDubbingMediaCoordinator {
         : []),
     ];
     const renderItems = [
-      ...(settings.subtitlesEnabled ? settings.subtitles.map((cue) => {
-        const backgroundMode = cue.backgroundMode ?? settings.subtitleBackgroundMode ?? "color";
-        return {
-        cue,
-        style: {
-          fontSize: cue.fontSize ?? settings.subtitleFontSize,
-          fontFamily: cue.fontFamily ?? settings.subtitleFontFamily,
-          color: cue.color ?? settings.subtitleColor,
-          bold: cue.bold ?? settings.subtitleBold,
-          italic: cue.italic ?? settings.subtitleItalic,
-          underline: cue.underline ?? settings.subtitleUnderline ?? false,
-          textCase: cue.textCase ?? settings.subtitleTextCase ?? "none",
-          outlineEnabled: cue.outlineEnabled ?? settings.subtitleOutlineEnabled ?? false,
-          outlineColor: cue.outlineColor ?? settings.subtitleOutlineColor ?? "#000000",
-          outlineWidthPx: cue.outlineWidthPx ?? settings.subtitleOutlineWidthPx ?? 2,
-          characterSpacingPx: cue.characterSpacingPx ?? settings.subtitleCharacterSpacingPx ?? 0,
-          lineSpacingPx: cue.lineSpacingPx ?? settings.subtitleLineSpacingPx ?? 0,
-          position: cue.position ?? settings.subtitlePosition,
-          xPercent: undefined,
-          yPercent: undefined,
-          backgroundMode,
-          backgroundColor: cue.backgroundColor ?? settings.subtitleBackgroundColor,
-          backgroundTransparent:
-            backgroundMode === "none"
-              ? true
-              : (cue.backgroundTransparent ?? settings.subtitleBackgroundTransparent ?? false),
-          backgroundImage:
-            backgroundMode === "image"
-              ? (cue.backgroundImage !== undefined
-                  ? cue.backgroundImage
-                  : settings.subtitleBackgroundImage)
-              : null,
-          paddingPx: cue.paddingPx ?? settings.subtitlePaddingPx,
-          marginPx: cue.marginPx ?? settings.subtitleMarginPx,
-          wrap: true,
-        },
-      };}) : []),
+      ...(settings.subtitlesEnabled
+        ? settings.subtitles.map((cue) => {
+            const backgroundMode =
+              cue.backgroundMode ?? settings.subtitleBackgroundMode ?? "color";
+            return {
+              cue,
+              style: {
+                fontSize: cue.fontSize ?? settings.subtitleFontSize,
+                fontFamily: cue.fontFamily ?? settings.subtitleFontFamily,
+                color: cue.color ?? settings.subtitleColor,
+                bold: cue.bold ?? settings.subtitleBold,
+                italic: cue.italic ?? settings.subtitleItalic,
+                underline: cue.underline ?? settings.subtitleUnderline ?? false,
+                textCase: cue.textCase ?? settings.subtitleTextCase ?? "none",
+                outlineEnabled:
+                  cue.outlineEnabled ??
+                  settings.subtitleOutlineEnabled ??
+                  false,
+                outlineColor:
+                  cue.outlineColor ??
+                  settings.subtitleOutlineColor ??
+                  "#000000",
+                outlineWidthPx:
+                  cue.outlineWidthPx ?? settings.subtitleOutlineWidthPx ?? 2,
+                characterSpacingPx:
+                  cue.characterSpacingPx ??
+                  settings.subtitleCharacterSpacingPx ??
+                  0,
+                lineSpacingPx:
+                  cue.lineSpacingPx ?? settings.subtitleLineSpacingPx ?? 0,
+                position: cue.position ?? settings.subtitlePosition,
+                xPercent: undefined,
+                yPercent: undefined,
+                backgroundMode,
+                backgroundColor:
+                  cue.backgroundColor ?? settings.subtitleBackgroundColor,
+                backgroundTransparent:
+                  backgroundMode === "none"
+                    ? true
+                    : (cue.backgroundTransparent ??
+                      settings.subtitleBackgroundTransparent ??
+                      false),
+                backgroundImage:
+                  backgroundMode === "image"
+                    ? cue.backgroundImage !== undefined
+                      ? cue.backgroundImage
+                      : settings.subtitleBackgroundImage
+                    : null,
+                paddingPx: cue.paddingPx ?? settings.subtitlePaddingPx,
+                marginPx: cue.marginPx ?? settings.subtitleMarginPx,
+                wrap: true,
+              },
+            };
+          })
+        : []),
       ...exportTextOverlays.map((cue) => ({
         cue,
         style: {
@@ -2004,15 +2395,18 @@ export class VideoDubbingMediaCoordinator {
           lineSpacingPx: cue.lineSpacingPx ?? 0,
           textAlign: cue.isTitle
             ? undefined
-            : cue.textAlign ?? (cue.position.endsWith("-left")
-              ? "left"
-              : cue.position.endsWith("-right")
-                ? "right"
-                : "center"),
+            : (cue.textAlign ??
+              (cue.position.endsWith("-left")
+                ? "left"
+                : cue.position.endsWith("-right")
+                  ? "right"
+                  : "center")),
           position: cue.position,
           xPercent: cue.xPercent,
           yPercent: cue.yPercent,
-          backgroundMode: cue.backgroundTransparent ? "none" as const : "color" as const,
+          backgroundMode: cue.backgroundTransparent
+            ? ("none" as const)
+            : ("color" as const),
           backgroundColor: cue.backgroundColor,
           backgroundTransparent: cue.backgroundTransparent,
           backgroundImage: null,
@@ -2025,7 +2419,9 @@ export class VideoDubbingMediaCoordinator {
     if (renderItems.length === 0) return [];
     const chromium = this.resolveChromiumExecutable();
     if (!chromium) {
-      throw new Error("Không tìm thấy Chromium hoặc Google Chrome để render phụ đề overlay.");
+      throw new Error(
+        "Không tìm thấy Chromium hoặc Google Chrome để render phụ đề overlay.",
+      );
     }
 
     const width = Number(job.metadata?.width ?? 0);
@@ -2034,86 +2430,129 @@ export class VideoDubbingMediaCoordinator {
       throw new Error("Không xác định được kích thước video để render phụ đề.");
     }
     const assetUrlFor = (imageName: string) => {
-      const assetPath = path.join(directory, "..", "public", "assets", "subtitle", imageName);
-      const fallbackPath = path.resolve(process.cwd(), "public", "assets", "subtitle", imageName);
+      const assetPath = path.join(
+        directory,
+        "..",
+        "public",
+        "assets",
+        "subtitle",
+        imageName,
+      );
+      const fallbackPath = path.resolve(
+        process.cwd(),
+        "public",
+        "assets",
+        "subtitle",
+        imageName,
+      );
       const resolvedPath = fs.existsSync(assetPath) ? assetPath : fallbackPath;
-      if (!fs.existsSync(resolvedPath)) return `/assets/subtitle/${encodeURIComponent(imageName)}`;
+      if (!fs.existsSync(resolvedPath))
+        return `/assets/subtitle/${encodeURIComponent(imageName)}`;
       return `data:image/png;base64,${fs.readFileSync(resolvedPath).toString("base64")}`;
     };
     const imageCache = new Map<string, CachedSubtitleImage | null>();
     const overlays: SubtitlePngOverlay[] = [];
-    const browser = new PersistentChromiumPage(
-      chromium,
-      width,
-      height,
-    );
+    const browser = new PersistentChromiumPage(chromium, width, height);
     const renderStartedAt = Date.now();
     try {
       await browser.start();
       for (let index = 0; index < renderItems.length; index++) {
         this.assertNotCancelled(active);
         const { cue, style } = renderItems[index];
-        const textAlign = "textAlign" in style && style.textAlign
-          ? style.textAlign
-          : style.position.endsWith("-left")
-            ? "left"
-            : style.position.endsWith("-right")
-              ? "right"
-              : "center";
-        const horizontal = style.position.endsWith("-left") ? "flex-start" : style.position.endsWith("-right") ? "flex-end" : "center";
-        const vertical = style.position.startsWith("top-") ? "flex-start" : style.position.startsWith("bottom-") ? "flex-end" : "center";
+        const textAlign =
+          "textAlign" in style && style.textAlign
+            ? style.textAlign
+            : style.position.endsWith("-left")
+              ? "left"
+              : style.position.endsWith("-right")
+                ? "right"
+                : "center";
+        const horizontal = style.position.endsWith("-left")
+          ? "flex-start"
+          : style.position.endsWith("-right")
+            ? "flex-end"
+            : "center";
+        const vertical = style.position.startsWith("top-")
+          ? "flex-start"
+          : style.position.startsWith("bottom-")
+            ? "flex-end"
+            : "center";
         const cacheKey = [
-          cue.text, "characterRole" in cue ? cue.characterRole : undefined,
-          style.fontSize, "secondaryFontSize" in style ? style.secondaryFontSize : undefined,
-          style.fontFamily, style.color,
-          style.backgroundMode, style.backgroundColor, style.backgroundImage,
-          style.backgroundTransparent, style.position, style.xPercent, style.yPercent,
-          style.paddingPx, style.marginPx,
-          style.bold, style.italic, style.underline, style.textCase,
-          style.outlineEnabled, style.outlineColor, style.outlineWidthPx,
-          style.characterSpacingPx, style.lineSpacingPx,
+          cue.text,
+          "characterRole" in cue ? cue.characterRole : undefined,
+          style.fontSize,
+          "secondaryFontSize" in style ? style.secondaryFontSize : undefined,
+          style.fontFamily,
+          style.color,
+          style.backgroundMode,
+          style.backgroundColor,
+          style.backgroundImage,
+          style.backgroundTransparent,
+          style.position,
+          style.xPercent,
+          style.yPercent,
+          style.paddingPx,
+          style.marginPx,
+          style.bold,
+          style.italic,
+          style.underline,
+          style.textCase,
+          style.outlineEnabled,
+          style.outlineColor,
+          style.outlineWidthPx,
+          style.characterSpacingPx,
+          style.lineSpacingPx,
           textAlign,
         ].join("|");
         if (!imageCache.has(cacheKey)) {
-          const subtitle = renderToStaticMarkup(React.createElement(SubtitleOverlayRenderer, {
-            text: cue.text,
-            secondaryText: "characterRole" in cue ? cue.characterRole : undefined,
-            secondaryFontSize: "secondaryFontSize" in style ? style.secondaryFontSize : undefined,
-            scale: 1,
-            fontSize: style.fontSize,
-            fontFamily: style.fontFamily,
-            fontWeight: style.bold,
-            fontStyle: style.italic,
-            underline: style.underline,
-            textCase: style.textCase,
-            outlineEnabled: style.outlineEnabled,
-            outlineColor: style.outlineColor,
-            outlineWidthPx: style.outlineWidthPx,
-            characterSpacingPx: style.characterSpacingPx,
-            lineSpacingPx: style.lineSpacingPx,
-            color: style.color,
-            backgroundMode: style.backgroundMode,
-            backgroundColor: style.backgroundColor,
-            backgroundTransparent: style.backgroundTransparent,
-            backgroundImage: style.backgroundImage,
-            paddingPx: style.paddingPx,
-            position: style.position,
-            textAlign: "textAlign" in style ? style.textAlign : undefined,
-            wrap: style.wrap,
-            maxWidth: style.wrap ? undefined : "none",
-            assetUrlFor,
-          }));
-          const hasCustomPosition = Number.isFinite(style.xPercent) && Number.isFinite(style.yPercent);
-          const translateX = textAlign === "left"
-            ? "0%"
-            : textAlign === "right"
-              ? "-100%"
-              : "-50%";
-          const translateY = hasCustomPosition || style.position.startsWith("middle-")
-            ? "-50%"
-            : style.position.startsWith("bottom-")
-              ? "-100%"
-              : "0%";
+          const subtitle = renderToStaticMarkup(
+            React.createElement(SubtitleOverlayRenderer, {
+              text: cue.text,
+              secondaryText:
+                "characterRole" in cue ? cue.characterRole : undefined,
+              secondaryFontSize:
+                "secondaryFontSize" in style
+                  ? style.secondaryFontSize
+                  : undefined,
+              scale: 1,
+              fontSize: style.fontSize,
+              fontFamily: style.fontFamily,
+              fontWeight: style.bold,
+              fontStyle: style.italic,
+              underline: style.underline,
+              textCase: style.textCase,
+              outlineEnabled: style.outlineEnabled,
+              outlineColor: style.outlineColor,
+              outlineWidthPx: style.outlineWidthPx,
+              characterSpacingPx: style.characterSpacingPx,
+              lineSpacingPx: style.lineSpacingPx,
+              color: style.color,
+              backgroundMode: style.backgroundMode,
+              backgroundColor: style.backgroundColor,
+              backgroundTransparent: style.backgroundTransparent,
+              backgroundImage: style.backgroundImage,
+              paddingPx: style.paddingPx,
+              position: style.position,
+              textAlign: "textAlign" in style ? style.textAlign : undefined,
+              wrap: style.wrap,
+              maxWidth: style.wrap ? undefined : "none",
+              assetUrlFor,
+            }),
+          );
+          const hasCustomPosition =
+            Number.isFinite(style.xPercent) && Number.isFinite(style.yPercent);
+          const translateX =
+            textAlign === "left"
+              ? "0%"
+              : textAlign === "right"
+                ? "-100%"
+                : "-50%";
+          const translateY =
+            hasCustomPosition || style.position.startsWith("middle-")
+              ? "-50%"
+              : style.position.startsWith("bottom-")
+                ? "-100%"
+                : "0%";
           const isTextOverlay = "isTitle" in cue;
           const content = !isTextOverlay
             ? hasCustomPosition
@@ -2135,7 +2574,9 @@ export class VideoDubbingMediaCoordinator {
           if (!bounds) {
             imageCache.set(cacheKey, null);
           } else {
-            const croppedPng = await sharp(screenshot, { limitInputPixels: false })
+            const croppedPng = await sharp(screenshot, {
+              limitInputPixels: false,
+            })
               .extract(bounds)
               .png()
               .toBuffer();
@@ -2167,7 +2608,9 @@ export class VideoDubbingMediaCoordinator {
       const renderedImageCount = Array.from(imageCache.values()).filter(
         (image) => image !== null,
       ).length;
-      console.info(`[VideoDubbing] Chromium render: ${renderItems.length} cue/text, ${renderedImageCount} ảnh RGBA crop trong RAM, ${renderSeconds}s`);
+      console.info(
+        `[VideoDubbing] Chromium render: ${renderItems.length} cue/text, ${renderedImageCount} ảnh RGBA crop trong RAM, ${renderSeconds}s`,
+      );
       return overlays;
     } finally {
       await browser.close();
@@ -2179,15 +2622,19 @@ export class VideoDubbingMediaCoordinator {
     job: VideoDubbingJob,
     duration: number,
   ): SubtitleOverlayStream {
-    const frameRate = job.metadata!.frameRate && job.metadata!.frameRate > 0
-      ? job.metadata!.frameRate
-      : 30;
+    const frameRate =
+      job.metadata!.frameRate && job.metadata!.frameRate > 0
+        ? job.metadata!.frameRate
+        : 30;
     const videoHeight = job.metadata!.height;
     const firstRow = Math.min(...overlays.map((overlay) => overlay.top));
-    const lastRow = Math.max(...overlays.map((overlay) => overlay.top + overlay.height));
+    const lastRow = Math.max(
+      ...overlays.map((overlay) => overlay.top + overlay.height),
+    );
     const top = Math.max(0, Math.floor(firstRow / 2) * 2);
     const bottom = Math.min(videoHeight, Math.ceil(lastRow / 2) * 2);
-    if (bottom <= top) throw new Error("Không xác định được vùng overlay phụ đề hợp lệ.");
+    if (bottom <= top)
+      throw new Error("Không xác định được vùng overlay phụ đề hợp lệ.");
     return {
       overlays,
       width: job.metadata!.width,
@@ -2205,7 +2652,10 @@ export class VideoDubbingMediaCoordinator {
     settings: VideoDubbingOverlaySettings,
   ): Promise<void> {
     const directory = this.requireDirectory(active.jobId);
-    const tempOutput = path.join(directory, `.output-${randomBytes(8).toString("hex")}.mp4`);
+    const tempOutput = path.join(
+      directory,
+      `.output-${randomBytes(8).toString("hex")}.mp4`,
+    );
     active.temporaryFiles.add(tempOutput);
     const sourceDuration = job.metadata!.durationSeconds;
     const endSceneEnabled = Boolean(settings.endScene?.enabled);
@@ -2214,15 +2664,34 @@ export class VideoDubbingMediaCoordinator {
       : 0;
     const duration = sourceDuration + endSceneDuration;
     const finalMixInput = path.extname(mixedAudioPath).toLowerCase() === ".wav";
-    const renderVideo = Boolean(settings.coverEnabled) || settings.logoEnabled || settings.subtitlesEnabled || Boolean(settings.textOverlays?.length) || endSceneEnabled;
-    const encodeForQuality = settings.exportQuality === "low" || settings.exportQuality === "medium";
+    const renderVideo =
+      Boolean(settings.coverEnabled) ||
+      settings.logoEnabled ||
+      settings.subtitlesEnabled ||
+      Boolean(settings.textOverlays?.length) ||
+      endSceneEnabled;
+    const encodeForQuality =
+      settings.exportQuality === "low" || settings.exportQuality === "medium";
     const encodeVideo = renderVideo || encodeForQuality;
-    const logoPath = settings.logoEnabled ? this.manager.getOverlayLogoPath(active.jobId) : null;
-    const coverPath = settings.coverEnabled ? this.manager.getOverlayCoverPath(active.jobId) : null;
+    const logoPath = settings.logoEnabled
+      ? this.manager.getOverlayLogoPath(active.jobId)
+      : null;
+    const coverPath = settings.coverEnabled
+      ? this.manager.getOverlayCoverPath(active.jobId)
+      : null;
     const audioCodecArgs = [
       ...(endSceneEnabled ? ["-af", `apad=pad_dur=${endSceneDuration}`] : []),
       ...(finalMixInput || endSceneEnabled
-        ? ["-c:a", "aac", "-b:a", "192k", "-ar", String(AUDIO_SAMPLE_RATE), "-ac", "2"]
+        ? [
+            "-c:a",
+            "aac",
+            "-b:a",
+            "192k",
+            "-ar",
+            String(AUDIO_SAMPLE_RATE),
+            "-ac",
+            "2",
+          ]
         : ["-c:a", "copy"]),
     ];
 
@@ -2242,7 +2711,10 @@ export class VideoDubbingMediaCoordinator {
         );
         active.temporaryFiles.add(coverInputPath);
         await sharp(coverPath)
-          .resize(job.metadata!.width, job.metadata!.height, { fit: "cover", position: "centre" })
+          .resize(job.metadata!.width, job.metadata!.height, {
+            fit: "cover",
+            position: "centre",
+          })
           .png()
           .toFile(coverInputPath);
         this.assertNotCancelled(active);
@@ -2250,8 +2722,14 @@ export class VideoDubbingMediaCoordinator {
 
       let logoInputPath = logoPath;
       if (logoPath) {
-        const logoWidth = Math.max(1, Math.round(job.metadata!.width * settings.logoWidthPercent / 100));
-        const logoMaxHeight = Math.max(1, Math.round(job.metadata!.height * 0.4));
+        const logoWidth = Math.max(
+          1,
+          Math.round((job.metadata!.width * settings.logoWidthPercent) / 100),
+        );
+        const logoMaxHeight = Math.max(
+          1,
+          Math.round(job.metadata!.height * 0.4),
+        );
         logoInputPath = path.join(
           directory,
           `.scaled-overlay-logo-${randomBytes(8).toString("hex")}.png`,
@@ -2265,7 +2743,11 @@ export class VideoDubbingMediaCoordinator {
       }
 
       let subtitleOverlays: SubtitlePngOverlay[] = [];
-      if (settings.subtitlesEnabled || endSceneEnabled || Boolean(settings.textOverlays?.length)) {
+      if (
+        settings.subtitlesEnabled ||
+        endSceneEnabled ||
+        Boolean(settings.textOverlays?.length)
+      ) {
         this.updateVideoExportProgress(
           active,
           "rendering",
@@ -2274,39 +2756,76 @@ export class VideoDubbingMediaCoordinator {
             ? "Đang chuẩn bị Chromium render End Scene và text overlay"
             : "Đang chuẩn bị Chromium render phụ đề trong suốt",
         );
-        subtitleOverlays = await this.createTransparentSubtitleOverlay(active, job, settings, directory);
+        subtitleOverlays = await this.createTransparentSubtitleOverlay(
+          active,
+          job,
+          settings,
+          directory,
+        );
         this.assertNotCancelled(active);
       }
-      const subtitleOverlayStream = subtitleOverlays.length > 0
-        ? this.createSubtitleOverlayStream(subtitleOverlays, job, duration)
-        : null;
+      const subtitleOverlayStream =
+        subtitleOverlays.length > 0
+          ? this.createSubtitleOverlayStream(subtitleOverlays, job, duration)
+          : null;
 
       const sourceProbe = encodeVideo
         ? await this.probe(this.requireVideoPath(active.jobId), active)
         : null;
-      const sourceVideoStream = sourceProbe?.streams?.find((stream) => stream.codec_type === "video");
-      const sourceCodec = sourceVideoStream?.codec_name || job.metadata!.videoCodec;
-      const sourceBitrate = Number(sourceVideoStream?.bit_rate) ||
-        Math.max(250_000, Math.round((job.sizeBytes * 8 / sourceDuration) * 0.94));
-      const bitrateMultiplier = settings.exportQuality === "low" ? 0.7 : settings.exportQuality === "medium" ? 0.9 : 1;
-      const targetVideoBitrate = Math.max(250_000, Math.round(sourceBitrate * bitrateMultiplier / 10_000) * 10_000);
+      const sourceVideoStream = sourceProbe?.streams?.find(
+        (stream) => stream.codec_type === "video",
+      );
+      const sourceCodec =
+        sourceVideoStream?.codec_name || job.metadata!.videoCodec;
+      const sourceBitrate =
+        Number(sourceVideoStream?.bit_rate) ||
+        Math.max(
+          250_000,
+          Math.round(((job.sizeBytes * 8) / sourceDuration) * 0.94),
+        );
+      const bitrateMultiplier =
+        settings.exportQuality === "low"
+          ? 0.7
+          : settings.exportQuality === "medium"
+            ? 0.9
+            : 1;
+      const targetVideoBitrate = Math.max(
+        250_000,
+        Math.round((sourceBitrate * bitrateMultiplier) / 10_000) * 10_000,
+      );
       const useHevc = sourceCodec === "hevc" || sourceCodec === "h265";
       const preserveCurrentHighQuality = settings.exportQuality === "high";
-      const useQsv = encodeVideo &&
+      const useQsv =
+        encodeVideo &&
         job.metadata!.width % 2 === 0 &&
         job.metadata!.height % 2 === 0;
       const qsvDeviceArgs = useQsv
         ? ["-init_hw_device", "qsv:hw,child_device_type=d3d11va"]
         : [];
-      const ffmpegArgs = ["-y", ...qsvDeviceArgs, "-i", this.requireVideoPath(active.jobId), "-i", mixedAudioPath];
+      const ffmpegArgs = [
+        "-y",
+        ...qsvDeviceArgs,
+        "-i",
+        this.requireVideoPath(active.jobId),
+        "-i",
+        mixedAudioPath,
+      ];
       let nextInputIndex = 2;
       let coverInputIndex: number | null = null;
       if (coverInputPath) {
         coverInputIndex = nextInputIndex++;
-        const frameRate = job.metadata!.frameRate && Number.isFinite(job.metadata!.frameRate)
-          ? job.metadata!.frameRate
-          : 25;
-        ffmpegArgs.push("-loop", "1", "-framerate", String(frameRate), "-i", coverInputPath);
+        const frameRate =
+          job.metadata!.frameRate && Number.isFinite(job.metadata!.frameRate)
+            ? job.metadata!.frameRate
+            : 25;
+        ffmpegArgs.push(
+          "-loop",
+          "1",
+          "-framerate",
+          String(frameRate),
+          "-i",
+          coverInputPath,
+        );
       }
       let logoInputIndex: number | null = null;
       if (logoInputPath) {
@@ -2317,12 +2836,18 @@ export class VideoDubbingMediaCoordinator {
       if (subtitleOverlayStream) {
         subtitleInputIndex = nextInputIndex;
         ffmpegArgs.push(
-          "-f", "rawvideo",
-          "-pixel_format", "rgba",
-          "-video_size", `${job.metadata!.width}x${subtitleOverlayStream.height}`,
-          "-framerate", String(subtitleOverlayStream.frameRate),
-          "-t", String(duration),
-          "-i", "pipe:0",
+          "-f",
+          "rawvideo",
+          "-pixel_format",
+          "rgba",
+          "-video_size",
+          `${job.metadata!.width}x${subtitleOverlayStream.height}`,
+          "-framerate",
+          String(subtitleOverlayStream.frameRate),
+          "-t",
+          String(duration),
+          "-i",
+          "pipe:0",
         );
       }
 
@@ -2342,9 +2867,14 @@ export class VideoDubbingMediaCoordinator {
         videoLabel = "v_cover";
       }
       if (logoPath) {
-        const { x, y } = this.overlayCoordinates(settings.logoPosition, settings.logoPaddingPx);
+        const { x, y } = this.overlayCoordinates(
+          settings.logoPosition,
+          settings.logoPaddingPx,
+        );
         filters.push(`[${logoInputIndex}:v:0]format=rgba[scaledlogo]`);
-        filters.push(`[${videoLabel}][scaledlogo]overlay=x=${x}:y=${y}:format=auto:eof_action=repeat:shortest=0[v_logo]`);
+        filters.push(
+          `[${videoLabel}][scaledlogo]overlay=x=${x}:y=${y}:format=auto:eof_action=repeat:shortest=0[v_logo]`,
+        );
         videoLabel = "v_logo";
       }
       // Preview draws subtitles and extra text after the logo. Keep the same
@@ -2365,39 +2895,88 @@ export class VideoDubbingMediaCoordinator {
           `.ffmpeg-filter-${randomBytes(8).toString("hex")}.txt`,
         );
         active.temporaryFiles.add(filterScriptPath);
-        await fs.promises.writeFile(filterScriptPath, filters.join(";"), "utf8");
+        await fs.promises.writeFile(
+          filterScriptPath,
+          filters.join(";"),
+          "utf8",
+        );
         ffmpegArgs.push("-filter_complex_script", filterScriptPath);
         ffmpegArgs.push("-map", `[${videoLabel}]`);
       } else {
         ffmpegArgs.push("-map", "0:v:0");
       }
-      ffmpegArgs.push("-map", "1:a:0", "-map_metadata", "0", "-map_chapters", "0");
+      ffmpegArgs.push(
+        "-map",
+        "1:a:0",
+        "-map_metadata",
+        "0",
+        "-map_chapters",
+        "0",
+      );
 
       const qsvEncoderArgs = preserveCurrentHighQuality
         ? [
-            "-c:v", "h264_qsv", "-preset", DEFAULT_QSV_PRESET,
-            "-global_quality", String(DEFAULT_QSV_GLOBAL_QUALITY), "-pix_fmt", "yuv420p",
+            "-c:v",
+            "h264_qsv",
+            "-preset",
+            DEFAULT_QSV_PRESET,
+            "-global_quality",
+            String(DEFAULT_QSV_GLOBAL_QUALITY),
+            "-pix_fmt",
+            "yuv420p",
           ]
         : [
-            "-c:v", useHevc ? "hevc_qsv" : "h264_qsv", "-preset", DEFAULT_QSV_PRESET,
-            "-b:v", String(targetVideoBitrate), "-maxrate", String(Math.round(targetVideoBitrate * 1.5)),
-            "-bufsize", String(targetVideoBitrate * 2), "-pix_fmt", "yuv420p",
+            "-c:v",
+            useHevc ? "hevc_qsv" : "h264_qsv",
+            "-preset",
+            DEFAULT_QSV_PRESET,
+            "-b:v",
+            String(targetVideoBitrate),
+            "-maxrate",
+            String(Math.round(targetVideoBitrate * 1.5)),
+            "-bufsize",
+            String(targetVideoBitrate * 2),
+            "-pix_fmt",
+            "yuv420p",
           ];
       const softwareEncoderArgs = preserveCurrentHighQuality
         ? [
-            "-c:v", "libx264", "-threads:v", String(this.getX264ThreadCount()),
-            "-preset", "medium", "-crf", "18", "-pix_fmt",
-            job.metadata!.width % 2 === 0 && job.metadata!.height % 2 === 0 ? "yuv420p" : "yuv444p",
+            "-c:v",
+            "libx264",
+            "-threads:v",
+            String(this.getX264ThreadCount()),
+            "-preset",
+            "medium",
+            "-crf",
+            "18",
+            "-pix_fmt",
+            job.metadata!.width % 2 === 0 && job.metadata!.height % 2 === 0
+              ? "yuv420p"
+              : "yuv444p",
           ]
         : [
-            "-c:v", useHevc ? "libx265" : "libx264", "-threads:v", String(this.getX264ThreadCount()),
-            "-preset", "medium", "-b:v", String(targetVideoBitrate),
-            "-maxrate", String(Math.round(targetVideoBitrate * 1.5)), "-bufsize", String(targetVideoBitrate * 2),
-            "-pix_fmt", job.metadata!.width % 2 === 0 && job.metadata!.height % 2 === 0 ? "yuv420p" : "yuv444p",
+            "-c:v",
+            useHevc ? "libx265" : "libx264",
+            "-threads:v",
+            String(this.getX264ThreadCount()),
+            "-preset",
+            "medium",
+            "-b:v",
+            String(targetVideoBitrate),
+            "-maxrate",
+            String(Math.round(targetVideoBitrate * 1.5)),
+            "-bufsize",
+            String(targetVideoBitrate * 2),
+            "-pix_fmt",
+            job.metadata!.width % 2 === 0 && job.metadata!.height % 2 === 0
+              ? "yuv420p"
+              : "yuv444p",
           ];
       ffmpegArgs.push(
         ...(encodeVideo
-          ? useQsv ? qsvEncoderArgs : softwareEncoderArgs
+          ? useQsv
+            ? qsvEncoderArgs
+            : softwareEncoderArgs
           : ["-c:v", "copy"]),
         ...audioCodecArgs,
         "-t",
@@ -2415,20 +2994,20 @@ export class VideoDubbingMediaCoordinator {
           ? "Đang composite overlay phụ đề và logo lên video gốc"
           : endSceneEnabled
             ? "Đang thêm End Scene và composite logo/text"
-          : coverPath
-            ? "Đang ghép ảnh cover vào các frame đầu video"
-          : logoPath
-            ? "Đang composite logo lên video gốc"
-            : encodeForQuality
-              ? `Đang mã hóa video theo mức ${settings.exportQuality}`
-            : "Đang ghép audio final mix vào video nguồn",
+            : coverPath
+              ? "Đang ghép ảnh cover vào các frame đầu video"
+              : logoPath
+                ? "Đang composite logo lên video gốc"
+                : encodeForQuality
+                  ? `Đang mã hóa video theo mức ${settings.exportQuality}`
+                  : "Đang ghép audio final mix vào video nguồn",
       );
       try {
         await this.runFfmpeg(
           active,
           ffmpegArgs,
           duration,
-        encodeVideo ? "rendering" : "remuxing",
+          encodeVideo ? "rendering" : "remuxing",
           VIDEO_EXPORT_PREPARATION_PROGRESS,
           VIDEO_EXPORT_FFMPEG_PROGRESS_SPAN,
           subtitleOverlayStream ?? undefined,
@@ -2445,7 +3024,10 @@ export class VideoDubbingMediaCoordinator {
         const encoderArgsIndex = ffmpegArgs.indexOf("-c:v");
         const softwareArgs = [
           ...ffmpegArgs.slice(0, deviceArgsIndex),
-          ...ffmpegArgs.slice(deviceArgsIndex + qsvDeviceArgs.length, encoderArgsIndex),
+          ...ffmpegArgs.slice(
+            deviceArgsIndex + qsvDeviceArgs.length,
+            encoderArgsIndex,
+          ),
           ...softwareEncoderArgs,
           ...ffmpegArgs.slice(encoderArgsIndex + qsvEncoderArgs.length),
         ];
@@ -2460,7 +3042,9 @@ export class VideoDubbingMediaCoordinator {
         );
       }
       this.assertNotCancelled(active);
-      const validatingTask = this.getTask(active.jobId, active.kind) as VideoDubbingMediaTask | undefined;
+      const validatingTask = this.getTask(active.jobId, active.kind) as
+        | VideoDubbingMediaTask
+        | undefined;
       this.createTask(active.jobId, active.kind, {
         ...(validatingTask || {}),
         status: "running",
@@ -2471,11 +3055,18 @@ export class VideoDubbingMediaCoordinator {
       this.assertOutputExists(tempOutput, "FFmpeg không tạo được MP4 đầu ra.");
       const probe = await this.probe(tempOutput, active);
       this.assertNotCancelled(active);
-      const videoStream = probe.streams?.find((stream) => stream.codec_type === "video");
-      const audioStream = probe.streams?.find((stream) => stream.codec_type === "audio");
+      const videoStream = probe.streams?.find(
+        (stream) => stream.codec_type === "video",
+      );
+      const audioStream = probe.streams?.find(
+        (stream) => stream.codec_type === "audio",
+      );
       const outputDuration = Number(probe.format?.duration);
       const expectedVideo = job.metadata!;
-      const durationTolerance = Math.max(0.1, expectedVideo.frameRate ? 2 / expectedVideo.frameRate : 0);
+      const durationTolerance = Math.max(
+        0.1,
+        expectedVideo.frameRate ? 2 / expectedVideo.frameRate : 0,
+      );
       if (
         !videoStream ||
         !audioStream ||
@@ -2484,14 +3075,21 @@ export class VideoDubbingMediaCoordinator {
         !Number.isFinite(outputDuration) ||
         Math.abs(outputDuration - duration) > durationTolerance
       ) {
-        throw new Error("MP4 đầu ra không vượt qua xác minh stream video/audio, độ phân giải hoặc thời lượng.");
+        throw new Error(
+          "MP4 đầu ra không vượt qua xác minh stream video/audio, độ phân giải hoặc thời lượng.",
+        );
       }
       const previousExportFileName = job.exportedVideoFileName;
-      const outputPath = path.join(directory, `${this.getExportBaseName(job)}.mp4`);
+      const outputPath = path.join(
+        directory,
+        `${this.getExportBaseName(job)}.mp4`,
+      );
       this.publishFile(tempOutput, outputPath, directory);
       this.manager.setExportedVideoFileName(job.id, path.basename(outputPath));
       active.temporaryFiles.delete(tempOutput);
-      const completedTask = this.getTask(active.jobId, active.kind) as VideoDubbingMediaTask | undefined;
+      const completedTask = this.getTask(active.jobId, active.kind) as
+        | VideoDubbingMediaTask
+        | undefined;
       const completedAtMs = Date.now();
       const elapsedSeconds = completedTask?.startedAtMs
         ? Math.max(0, (completedAtMs - completedTask.startedAtMs) / 1000)
@@ -2589,7 +3187,10 @@ export class VideoDubbingMediaCoordinator {
         progressPercent: 95,
         detail: "Đang xác minh MP4 sau khi thay audio",
       });
-      this.assertOutputExists(tempOutput, "FFmpeg không tạo được MP4 sau khi cập nhật audio.");
+      this.assertOutputExists(
+        tempOutput,
+        "FFmpeg không tạo được MP4 sau khi cập nhật audio.",
+      );
       const sourceProbe = await this.probe(renderedVideoPath, active);
       this.assertNotCancelled(active);
       const outputProbe = await this.probe(tempOutput, active);
@@ -2639,7 +3240,10 @@ export class VideoDubbingMediaCoordinator {
         sizeBytes: fs.statSync(outputPath).size,
         detail: "Đã cập nhật audio MP4; luồng hình ảnh được giữ nguyên",
         completedAtMs,
-        elapsedSeconds: Math.max(0, (completedAtMs - (completedTask.startedAtMs || completedAtMs)) / 1000),
+        elapsedSeconds: Math.max(
+          0,
+          (completedAtMs - (completedTask.startedAtMs || completedAtMs)) / 1000,
+        ),
       });
     } catch (error) {
       this.failOrCancel(active, error);
@@ -2656,12 +3260,14 @@ export class VideoDubbingMediaCoordinator {
   ): Promise<void> {
     const frameBytes = frameWidth * stream.height * 4;
     const emptyFrame = Buffer.alloc(frameBytes);
-    const rowOverlays = [...stream.overlays].sort((a, b) => a.startTime - b.startTime);
+    const rowOverlays = [...stream.overlays].sort(
+      (a, b) => a.startTime - b.startTime,
+    );
     for (let frameIndex = 0; frameIndex < stream.frameCount; frameIndex++) {
       this.assertNotCancelled(active);
       const time = frameIndex / stream.frameRate;
-      const activeOverlays = rowOverlays.filter((overlay) =>
-        overlay.startTime <= time && time < overlay.endTime,
+      const activeOverlays = rowOverlays.filter(
+        (overlay) => overlay.startTime <= time && time < overlay.endTime,
       );
       let frame = emptyFrame;
       if (activeOverlays.length === 1) {
@@ -2670,8 +3276,14 @@ export class VideoDubbingMediaCoordinator {
         const rowBytes = overlay.width * 4;
         for (let row = 0; row < overlay.height; row++) {
           const sourceStart = row * rowBytes;
-          const targetStart = ((overlay.top - stream.top + row) * frameWidth + overlay.left) * 4;
-          overlay.image.copy(frame, targetStart, sourceStart, sourceStart + rowBytes);
+          const targetStart =
+            ((overlay.top - stream.top + row) * frameWidth + overlay.left) * 4;
+          overlay.image.copy(
+            frame,
+            targetStart,
+            sourceStart,
+            sourceStart + rowBytes,
+          );
         }
       } else if (activeOverlays.length > 1) {
         frame = Buffer.alloc(frameBytes);
@@ -2680,12 +3292,14 @@ export class VideoDubbingMediaCoordinator {
           const targetY = overlay.top - stream.top;
           for (let row = 0; row < overlay.height; row++) {
             let sourceOffset = row * rowBytes;
-            let targetOffset = ((targetY + row) * frameWidth + overlay.left) * 4;
+            let targetOffset =
+              ((targetY + row) * frameWidth + overlay.left) * 4;
             for (let column = 0; column < overlay.width; column++) {
               const sourceAlpha = overlay.image[sourceOffset + 3] / 255;
               if (sourceAlpha > 0) {
                 const targetAlpha = frame[targetOffset + 3] / 255;
-                const outputAlpha = sourceAlpha + targetAlpha * (1 - sourceAlpha);
+                const outputAlpha =
+                  sourceAlpha + targetAlpha * (1 - sourceAlpha);
                 if (targetAlpha === 0) {
                   frame[targetOffset] = overlay.image[sourceOffset];
                   frame[targetOffset + 1] = overlay.image[sourceOffset + 1];
@@ -2694,7 +3308,9 @@ export class VideoDubbingMediaCoordinator {
                   for (let channel = 0; channel < 3; channel++) {
                     frame[targetOffset + channel] = Math.round(
                       (overlay.image[sourceOffset + channel] * sourceAlpha +
-                        frame[targetOffset + channel] * targetAlpha * (1 - sourceAlpha)) /
+                        frame[targetOffset + channel] *
+                          targetAlpha *
+                          (1 - sourceAlpha)) /
                         outputAlpha,
                     );
                   }
@@ -2766,10 +3382,13 @@ export class VideoDubbingMediaCoordinator {
           progressBuffer = progressBuffer.slice(lineEnd + 1);
           const separator = line.indexOf("=");
           if (separator > 0) {
-            progressValues[line.slice(0, separator)] = line.slice(separator + 1);
+            progressValues[line.slice(0, separator)] = line.slice(
+              separator + 1,
+            );
           }
           if (line.startsWith("progress=")) {
-            const rawTime = progressValues.out_time_us ?? progressValues.out_time_ms;
+            const rawTime =
+              progressValues.out_time_us ?? progressValues.out_time_ms;
             if (rawTime && /^\d+$/.test(rawTime)) {
               const seconds = Number(rawTime) / 1_000_000;
               const phaseProgress = Math.max(
@@ -2778,11 +3397,14 @@ export class VideoDubbingMediaCoordinator {
               );
               const progressPercent = Math.min(
                 94,
-                Math.round((progressStart + progressSpan * phaseProgress) * 10) / 10,
+                Math.round(
+                  (progressStart + progressSpan * phaseProgress) * 10,
+                ) / 10,
               );
-              const detail = active.kind === "videoExport"
-                ? `${phase === "rendering" ? "Đang composite và mã hóa" : "Đang xử lý video"}: ${this.formatProgressTime(seconds)} / ${this.formatProgressTime(durationSeconds)}${progressValues.speed ? ` · ${progressValues.speed}` : ""}${progressValues.fps ? ` · ${progressValues.fps} FPS` : ""}`
-                : undefined;
+              const detail =
+                active.kind === "videoExport"
+                  ? `${phase === "rendering" ? "Đang composite và mã hóa" : "Đang xử lý video"}: ${this.formatProgressTime(seconds)} / ${this.formatProgressTime(durationSeconds)}${progressValues.speed ? ` · ${progressValues.speed}` : ""}${progressValues.fps ? ` · ${progressValues.fps} FPS` : ""}`
+                  : undefined;
               this.updateTaskProgress(active, phase, progressPercent, detail);
             }
             progressValues = {};
@@ -2809,7 +3431,8 @@ export class VideoDubbingMediaCoordinator {
           subtitleOverlayStream,
           subtitleOverlayStream.width,
         ).catch((error: unknown) => {
-          overlayInputError = error instanceof Error ? error : new Error(String(error));
+          overlayInputError =
+            error instanceof Error ? error : new Error(String(error));
         });
       }
       child.once("error", (error) => {
@@ -2834,7 +3457,11 @@ export class VideoDubbingMediaCoordinator {
             ),
           );
         } else if (overlayInputError) {
-          reject(new Error(`Không thể tạo raw subtitle overlay stream: ${overlayInputError.message}`));
+          reject(
+            new Error(
+              `Không thể tạo raw subtitle overlay stream: ${overlayInputError.message}`,
+            ),
+          );
         } else {
           resolve();
         }
@@ -2862,8 +3489,7 @@ export class VideoDubbingMediaCoordinator {
       });
       return;
     }
-    const state =
-      active.kind === "audioMix" ? job?.audioMix : job?.videoExport;
+    const state = active.kind === "audioMix" ? job?.audioMix : job?.videoExport;
     if (!state || state.status !== "running") return;
     this.manager.setMediaTask(active.jobId, active.kind, {
       ...state,
@@ -2880,7 +3506,9 @@ export class VideoDubbingMediaCoordinator {
   }
 
   private formatProgressTime(seconds: number): string {
-    const safeSeconds = Number.isFinite(seconds) ? Math.max(0, Math.floor(seconds)) : 0;
+    const safeSeconds = Number.isFinite(seconds)
+      ? Math.max(0, Math.floor(seconds))
+      : 0;
     const hours = Math.floor(safeSeconds / 3600);
     const minutes = Math.floor((safeSeconds % 3600) / 60);
     const remainder = safeSeconds % 60;
@@ -2891,7 +3519,9 @@ export class VideoDubbingMediaCoordinator {
 
   private isQsvEncoderError(error: unknown): boolean {
     const message = error instanceof Error ? error.message : String(error);
-    return /h264_qsv|quick sync|\bqsv\b|\bmfx\b|d3d11|hardware device/i.test(message);
+    return /h264_qsv|quick sync|\bqsv\b|\bmfx\b|d3d11|hardware device/i.test(
+      message,
+    );
   }
 
   private async probe(
@@ -2906,7 +3536,8 @@ export class VideoDubbingMediaCoordinator {
           "error",
           "-protocol_whitelist",
           "file,crypto,data",
-          "-show_data_hash", "sha256",
+          "-show_data_hash",
+          "sha256",
           "-show_entries",
           "format=duration,size:stream=codec_type,codec_name,width,height,duration,sample_rate,channels,channel_layout,r_frame_rate,avg_frame_rate,pix_fmt,profile,level,time_base,extradata_hash,bit_rate",
           "-of",
@@ -2953,9 +3584,7 @@ export class VideoDubbingMediaCoordinator {
         } else if (outputTooLarge) {
           reject(new Error("FFprobe trả metadata vượt giới hạn."));
         } else if (code !== 0) {
-          reject(
-            new Error(stderr.trim() || `FFprobe thất bại (mã ${code}).`),
-          );
+          reject(new Error(stderr.trim() || `FFprobe thất bại (mã ${code}).`));
           return;
         }
         resolve(stdout);
@@ -2969,9 +3598,11 @@ export class VideoDubbingMediaCoordinator {
   }
 
   private getExportBaseName(job: VideoDubbingJob): string {
-    const sourceName = path.parse(job.fileName).name
-      .replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_")
-      .replace(/[. ]+$/g, "") || "video";
+    const sourceName =
+      path
+        .parse(job.fileName)
+        .name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_")
+        .replace(/[. ]+$/g, "") || "video";
     return `${sourceName}_merged`;
   }
 
@@ -2989,7 +3620,10 @@ export class VideoDubbingMediaCoordinator {
     for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
       if (!entry.isFile()) continue;
       const filePath = path.join(directory, entry.name);
-      if (path.resolve(filePath) !== path.resolve(currentOutputPath) && oldExportPattern.test(entry.name)) {
+      if (
+        path.resolve(filePath) !== path.resolve(currentOutputPath) &&
+        oldExportPattern.test(entry.name)
+      ) {
         fs.rmSync(filePath);
       }
     }
@@ -3012,14 +3646,18 @@ export class VideoDubbingMediaCoordinator {
 
   private requireDirectory(jobId: string): string {
     const directory = this.manager.getJobDirectory(jobId);
-    if (!directory) throw new Error("Không tìm thấy thư mục job Video Dubbing.");
+    if (!directory)
+      throw new Error("Không tìm thấy thư mục job Video Dubbing.");
     return path.resolve(directory);
   }
 
   private requireVideoPath(jobId: string): string {
     const directory = this.requireDirectory(jobId);
     const filePath = path.resolve(directory, "source.video");
-    if (!filePath.startsWith(`${directory}${path.sep}`) || !fs.existsSync(filePath)) {
+    if (
+      !filePath.startsWith(`${directory}${path.sep}`) ||
+      !fs.existsSync(filePath)
+    ) {
       throw new Error("Không tìm thấy video nguồn trong thư mục job.");
     }
     return filePath;
@@ -3048,7 +3686,8 @@ export class VideoDubbingMediaCoordinator {
       fs.renameSync(resolvedSource, resolvedTarget);
       if (existed) fs.rmSync(backup, { force: true });
     } catch (error) {
-      if (existed && fs.existsSync(backup)) fs.renameSync(backup, resolvedTarget);
+      if (existed && fs.existsSync(backup))
+        fs.renameSync(backup, resolvedTarget);
       throw error;
     }
   }
@@ -3096,7 +3735,10 @@ export class VideoDubbingMediaCoordinator {
           break;
         } catch (error) {
           if (attempt === 9) {
-            console.error("[VideoDubbing] Không thể dọn file media tạm:", error);
+            console.error(
+              "[VideoDubbing] Không thể dọn file media tạm:",
+              error,
+            );
           } else {
             await new Promise((resolve) => setTimeout(resolve, 500));
           }

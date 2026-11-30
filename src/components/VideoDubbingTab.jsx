@@ -4448,16 +4448,21 @@ export default function VideoDubbingTab() {
           logoPaddingPx,
           logoPosition,
           subtitlesEnabled,
-          subtitles: (
+          subtitles:
             subtitleCueOverrides ||
             srt?.analysis?.items ||
             job.overlaySettings?.subtitles ||
-            []
-          ).map(({ startTime, endTime, text }) => ({
-            startTime,
-            endTime,
-            text,
-          })),
+            [],
+          // subtitles: (
+          //   subtitleCueOverrides ||
+          //   srt?.analysis?.items ||
+          //   job.overlaySettings?.subtitles ||
+          //   []
+          // ).map(({ startTime, endTime, text }) => ({
+          //   startTime,
+          //   endTime,
+          //   text,
+          // })),
           textOverlays: fitTextOverlaysToVideoDuration(
             textOverlays,
             job.metadata?.durationSeconds ?? Number.POSITIVE_INFINITY,
