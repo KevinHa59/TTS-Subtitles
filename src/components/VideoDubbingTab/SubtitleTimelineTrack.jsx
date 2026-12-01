@@ -162,14 +162,17 @@ export default function SubtitleTimelineTrack(props) {
     job,
     previewSubtitleCues,
     seekSubtitleTimeline,
+    selectedSubtitleAudioClipId,
     selectedSubtitleCue,
     selectedSubtitleCues,
     selectedTextOverlay,
     setActiveTextTrackId,
+    setSelectedSubtitleAudioClipId,
     setSelectedSubtitleCue,
     setSelectedSubtitleCues,
     setSelectedTextOverlay,
     startSubtitleTimelineDrag,
+    subtitleAudioClips = [],
     subtitleTimelineCursor,
     subtitleTimelineDuration,
     subtitleTimelineItems,
@@ -357,6 +360,9 @@ export default function SubtitleTimelineTrack(props) {
   ]);
 
   const TTS_TRACK_HEIGHT = 30;
+  const selectedAudioClipCueId =
+    subtitleAudioClips.find((c) => c.id === selectedSubtitleAudioClipId)
+      ?.cueId ?? null;
 
   return (
     <div
@@ -364,7 +370,7 @@ export default function SubtitleTimelineTrack(props) {
       data-video-dubbing-timeline
       tabIndex={0}
       aria-label="Timeline phụ đề và card nhân vật"
-      className="max-h-64 overflow-auto overscroll-contain rounded-lg border border-slate-800 bg-slate-900/50"
+      className="max-h-96 overflow-auto overscroll-contain rounded-lg border border-slate-800 bg-slate-900/50"
     >
       <div
         style={{
@@ -374,6 +380,7 @@ export default function SubtitleTimelineTrack(props) {
         <div
           className="relative h-7 cursor-crosshair border-b border-slate-700 bg-slate-950/80"
           onClick={(event) => {
+            setSelectedSubtitleAudioClipId?.(null);
             setSelectedSubtitleCue(null);
             setSelectedTextOverlay(null);
             const bounds = event.currentTarget.getBoundingClientRect();
@@ -409,6 +416,7 @@ export default function SubtitleTimelineTrack(props) {
               marqueeDraggedRef.current = false;
               return;
             }
+            setSelectedSubtitleAudioClipId?.(null);
             setSelectedSubtitleCue(null);
             setSelectedTextOverlay(null);
             const bounds = event.currentTarget.getBoundingClientRect();
@@ -426,6 +434,7 @@ export default function SubtitleTimelineTrack(props) {
               subtitleTimelineScrollRef?.current?.scrollLeft ?? 0;
             const x = event.clientX - bounds.left + scrollLeft;
             setMarquee({ startX: x, currentX: x });
+            setSelectedSubtitleAudioClipId?.(null);
             setSelectedSubtitleCue(null);
             setSelectedTextOverlay(null);
             setSelectedSubtitleCues?.(new Set());
@@ -543,6 +552,7 @@ export default function SubtitleTimelineTrack(props) {
                 title={`${index + 1}. ${cue.text}\n${formatDuration(cue.startTime)} – ${formatDuration(cue.endTime)}`}
                 onClick={(event) => {
                   event.stopPropagation();
+                  setSelectedSubtitleAudioClipId?.(null);
                   setSelectedTextOverlay(null);
                   setSelectedSubtitleCues?.(new Set());
                   setSelectedSubtitleCue(index);
@@ -551,12 +561,14 @@ export default function SubtitleTimelineTrack(props) {
                 onKeyDown={(event) => {
                   if (event.key === "Enter" || event.key === " ") {
                     event.preventDefault();
+                    setSelectedSubtitleAudioClipId?.(null);
                     setSelectedSubtitleCues?.(new Set());
                     setSelectedSubtitleCue(index);
                     seekSubtitleTimeline(cue.startTime);
                   }
                 }}
                 onPointerDown={(event) => {
+                  setSelectedSubtitleAudioClipId?.(null);
                   setSelectedTextOverlay(null);
                   startSubtitleTimelineDrag(
                     event,
@@ -566,7 +578,7 @@ export default function SubtitleTimelineTrack(props) {
                     "move",
                   );
                 }}
-                className={`absolute z-10 flex h-7 select-none items-center overflow-hidden rounded-md border px-1 text-[9px] text-white shadow-sm ${previewSubtitleCues.length ? "cursor-grab active:cursor-grabbing" : "cursor-pointer"} ${selectedSubtitleCue === index ? "border-amber-200 bg-amber-500/80" : (selectedSubtitleCues ?? new Set()).has(index) ? "border-yellow-200 bg-yellow-500/70" : active ? "border-cyan-200 bg-cyan-500/80" : "border-cyan-500/50 bg-cyan-700/70 hover:bg-cyan-600/80"}`}
+                className={`absolute z-10 flex h-7 select-none items-center overflow-hidden rounded-md border px-1 text-[9px] text-white shadow-sm ${previewSubtitleCues.length ? "cursor-grab active:cursor-grabbing" : "cursor-pointer"} ${selectedSubtitleCue === index ? "border-amber-200 bg-amber-500/80" : (selectedSubtitleCues ?? new Set()).has(index) ? "border-yellow-200 bg-yellow-500/70" : active ? "border-cyan-200 bg-cyan-500/80" : "border-cyan-500/50 bg-cyan-700/70 hover:bg-cyan-600/80"} ${selectedAudioClipCueId && cue.id === selectedAudioClipCueId ? "ring-2 ring-emerald-300" : ""}`}
                 style={{
                   left: `${left}px`,
                   top: `${5 + lane * 34}px`,

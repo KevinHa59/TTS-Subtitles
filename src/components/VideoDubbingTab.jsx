@@ -7,7 +7,10 @@ import {
 } from "../utils/videoDubbingSrt";
 import { filterSubtitleAudioItems } from "../utils/subtitleAudioFilters";
 import { combineSubtitleCueWithPrevious } from "../utils/videoDubbingSubtitleEditing";
-import { VideoDubbingPreviewController } from "../utils/videoDubbingPreview";
+import {
+  SubtitleAudioClipsPreviewTrack,
+  VideoDubbingPreviewController,
+} from "../utils/videoDubbingPreview";
 import {
   hasMatchedVideoDubbingQueueInputs,
   pairVideoDubbingQueueRows,
@@ -280,6 +283,14 @@ export default function VideoDubbingTab() {
   const [autoPipelineExpanded, setAutoPipelineExpanded] = useState(true);
   const [masterPanelExpanded, setMasterPanelExpanded] = useState(false);
   const [subtitleAudioItems, setSubtitleAudioItems] = useState([]);
+  const [subtitleAudioClips, setSubtitleAudioClips] = useState([]);
+  const [selectedSubtitleAudioClipId, setSelectedSubtitleAudioClipId] =
+    useState(null);
+  const [subtitleAudioRazorMode, setSubtitleAudioRazorMode] = useState(false);
+  const [subtitleAudioClipActionBusy, setSubtitleAudioClipActionBusy] =
+    useState(false);
+  const [subtitleAudioMasterDirty, setSubtitleAudioMasterDirty] =
+    useState(false);
   const [subtitleAudioError, setSubtitleAudioError] = useState(null);
   const [subtitleAudioSyncing, setSubtitleAudioSyncing] = useState(false);
   const [subtitleAudioRegeneratingId, setSubtitleAudioRegeneratingId] =
@@ -354,6 +365,7 @@ export default function VideoDubbingTab() {
   const mixerTouchedRef = useRef(false);
   const audioContextRef = useRef(null);
   const previewNodesRef = useRef(new Map());
+  const previewCueAudioTrackRef = useRef(null);
   const previewControllerRef = useRef(null);
   const previewJobIdRef = useRef(null);
   const previewTrackKeyRef = useRef(null);
@@ -427,11 +439,16 @@ export default function VideoDubbingTab() {
   const releasePreviewGraph = (updateUi = true) => {
     previewControllerRef.current?.dispose();
     previewControllerRef.current = null;
+    previewCueAudioTrackRef.current = null;
     previewVideoRef.current?.pause();
     for (const { element } of previewNodesRef.current.values()) {
       element.pause();
-      element.removeAttribute("src");
-      element.load();
+      if (typeof element.dispose === "function") {
+        element.dispose();
+      } else {
+        element.removeAttribute("src");
+        element.load();
+      }
     }
     previewNodesRef.current.clear();
     const context = audioContextRef.current;
@@ -589,12 +606,20 @@ export default function VideoDubbingTab() {
       return;
     }
     const availableTracks = [];
-    if (
+    if (subtitleAudioClips.length > 0) {
+      // Play individual cue TTS clips directly instead of merged TTS Master
+      availableTracks.push({
+        track: "ttsMaster",
+        mode: "cueClips",
+        url: "cueClips",
+      });
+    } else if (
       job.masterGeneration?.sizeBytes &&
       job.masterGeneration.durationSeconds !== undefined
     ) {
       availableTracks.push({
         track: "ttsMaster",
+        mode: "url",
         url: job.masterEdit?.clips.length
           ? `/api/video-dubbing/jobs/${job.id}/master-edit/preview?v=${job.masterEdit.updatedAt}`
           : `/api/video-dubbing/jobs/${job.id}/master-audio?v=${job.masterGeneration.audioVersion || job.masterGeneration.sizeBytes}`,
@@ -603,12 +628,14 @@ export default function VideoDubbingTab() {
     if (job.separation?.vocalsSizeBytes) {
       availableTracks.push({
         track: "vocals",
+        mode: "url",
         url: `/api/video-dubbing/jobs/${job.id}/separation/vocals`,
       });
     }
     if (job.separation?.instrumentalSizeBytes) {
       availableTracks.push({
         track: "instrumental",
+        mode: "url",
         url: `/api/video-dubbing/jobs/${job.id}/separation/instrumental`,
       });
     }
@@ -639,17 +666,35 @@ export default function VideoDubbingTab() {
         audioContextRef.current = context;
         previewJobIdRef.current = job.id;
         previewTrackKeyRef.current = trackKey;
-        for (const { track, url } of availableTracks) {
-          const element = new Audio();
-          element.preload = "auto";
-          element.src = url;
-          const source = context.createMediaElementSource(element);
+        for (const { track, mode, url } of availableTracks) {
           const gain = context.createGain();
-          source.connect(gain);
           gain.connect(limiter);
           const setting = mixerSettings[track];
           gain.gain.value = setting.muted ? 0 : setting.volumePercent / 100;
-          previewNodesRef.current.set(track, { element, gain });
+          if (mode === "cueClips") {
+            const cueTrack = new SubtitleAudioClipsPreviewTrack(
+              context,
+              gain,
+              job.metadata.durationSeconds,
+              subtitleAudioClips,
+              (error) => {
+                setPreviewError(
+                  error instanceof Error
+                    ? error.message
+                    : "Không thể phát audio TTS từng câu.",
+                );
+              },
+            );
+            previewCueAudioTrackRef.current = cueTrack;
+            previewNodesRef.current.set(track, { element: cueTrack, gain });
+          } else {
+            const element = new Audio();
+            element.preload = "auto";
+            element.src = url;
+            const source = context.createMediaElementSource(element);
+            source.connect(gain);
+            previewNodesRef.current.set(track, { element, gain });
+          }
         }
       }
       const tracks = [...previewNodesRef.current.values()].map(
@@ -2881,7 +2926,9 @@ export default function VideoDubbingTab() {
   const job = video?.job || null;
   const selectedVoice = voices.find((voice) => voice.id === selectedVoiceId);
   useEffect(() => {
-    if (!previewTrackKeyRef.current?.includes("ttsMaster:")) return;
+    // Only reset preview graph for URL-based ttsMaster (not when using live cue clips)
+    const trackKey = previewTrackKeyRef.current;
+    if (!trackKey || !trackKey.includes("ttsMaster:/")) return;
     releasePreviewGraph(false);
     setPreviewStatus("paused");
   }, [
@@ -2890,6 +2937,23 @@ export default function VideoDubbingTab() {
     job?.masterGeneration?.audioVersion,
     job?.masterGeneration?.sizeBytes,
   ]);
+  useEffect(() => {
+    const cueTrack = previewCueAudioTrackRef.current;
+    const hasClips = subtitleAudioClips.length > 0;
+    const trackKey = previewTrackKeyRef.current;
+    if (cueTrack && hasClips) {
+      cueTrack.updateClips(subtitleAudioClips);
+      return;
+    }
+    if (
+      trackKey !== null &&
+      ((hasClips && !trackKey.includes("ttsMaster:cueClips")) ||
+        (!hasClips && trackKey.includes("ttsMaster:cueClips")))
+    ) {
+      releasePreviewGraph(false);
+      setPreviewStatus("paused");
+    }
+  }, [subtitleAudioClips]);
   const masterGeneration = job?.masterGeneration;
   const isMasterGenerating = masterGeneration?.status === "generating";
   const audioMix = job?.audioMix;
@@ -3974,6 +4038,7 @@ export default function VideoDubbingTab() {
         );
       }
       setSubtitleAudioItems(synced.items);
+      if (Array.isArray(synced.clips)) setSubtitleAudioClips(synced.clips);
       const response = await fetch(
         `/api/video-dubbing/jobs/${job.id}/subtitle-audio/${encodeURIComponent(item.id)}/regenerate`,
         {
@@ -3994,6 +4059,16 @@ export default function VideoDubbingTab() {
         );
       }
       setSubtitleAudioItems(result.items);
+      if (Array.isArray(result.clips)) {
+        setSubtitleAudioClips(result.clips);
+        setSubtitleAudioMasterDirty(true);
+        const generatedClip = result.clips.find(
+          (clip) => clip.cueId === item.id,
+        );
+        if (generatedClip) {
+          setSelectedSubtitleAudioClipId(generatedClip.id);
+        }
+      }
       const updated = result.items.find((entry) => entry.id === item.id);
       if (updated?.status === "failed") {
         setSubtitleAudioError(
@@ -4032,12 +4107,149 @@ export default function VideoDubbingTab() {
       setVideo((current) =>
         current?.job?.id === job.id ? { ...current, job: result.job } : current,
       );
+      setSubtitleAudioMasterDirty(false);
     } catch (error) {
       setSubtitleAudioError(
         error instanceof Error ? error.message : "Không thể tạo lại Master.",
       );
     } finally {
       setSubtitleAudioMasterBusy(false);
+    }
+  };
+  const moveSubtitleAudioClips = async (updates) => {
+    if (!job || !Array.isArray(updates) || updates.length === 0) return;
+    const positionById = new Map(updates.map((u) => [u.id, u.startTime]));
+    const previousClips = subtitleAudioClips;
+    setSubtitleAudioClips((current) =>
+      current.map((clip) =>
+        positionById.has(clip.id)
+          ? { ...clip, startTime: positionById.get(clip.id) }
+          : clip,
+      ),
+    );
+    setSubtitleAudioError(null);
+    try {
+      const response = await fetch(
+        `/api/video-dubbing/jobs/${job.id}/subtitle-audio/clips`,
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ clips: updates }),
+        },
+      );
+      const result = await response.json();
+      if (!response.ok || !Array.isArray(result.clips)) {
+        throw new Error(
+          result.error || "Không thể cập nhật vị trí audio clip.",
+        );
+      }
+      if (Array.isArray(result.items)) setSubtitleAudioItems(result.items);
+      setSubtitleAudioClips(result.clips);
+      setSubtitleAudioMasterDirty(true);
+    } catch (error) {
+      setSubtitleAudioClips(previousClips);
+      setSubtitleAudioError(
+        error instanceof Error
+          ? error.message
+          : "Không thể cập nhật vị trí audio clip.",
+      );
+    }
+  };
+  const splitSubtitleAudioClip = async (clipId, splitTime) => {
+    if (!job || !clipId || subtitleAudioClipActionBusy) return;
+    setSubtitleAudioClipActionBusy(true);
+    setSubtitleAudioError(null);
+    try {
+      const response = await fetch(
+        `/api/video-dubbing/jobs/${job.id}/subtitle-audio/clips/${encodeURIComponent(clipId)}/split`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ splitTime }),
+        },
+      );
+      const result = await response.json();
+      if (!response.ok || !Array.isArray(result.clips)) {
+        throw new Error(result.error || "Không thể cắt audio clip.");
+      }
+      if (Array.isArray(result.items)) setSubtitleAudioItems(result.items);
+      setSubtitleAudioClips(result.clips);
+      setSubtitleAudioMasterDirty(true);
+      if (result.rightClip?.id) {
+        setSelectedSubtitleAudioClipId(result.rightClip.id);
+      }
+    } catch (error) {
+      setSubtitleAudioError(
+        error instanceof Error ? error.message : "Không thể cắt audio clip.",
+      );
+    } finally {
+      setSubtitleAudioClipActionBusy(false);
+    }
+  };
+  const deleteSubtitleAudioClip = async (clipId) => {
+    if (!job || !clipId || subtitleAudioClipActionBusy) return;
+    setSubtitleAudioClipActionBusy(true);
+    setSubtitleAudioError(null);
+    try {
+      const response = await fetch(
+        `/api/video-dubbing/jobs/${job.id}/subtitle-audio/clips/${encodeURIComponent(clipId)}`,
+        { method: "DELETE" },
+      );
+      const result = await response.json();
+      if (!response.ok || !Array.isArray(result.clips)) {
+        throw new Error(result.error || "Không thể xóa audio clip.");
+      }
+      if (Array.isArray(result.items)) setSubtitleAudioItems(result.items);
+      setSubtitleAudioClips(result.clips);
+      setSubtitleAudioMasterDirty(true);
+      if (selectedSubtitleAudioClipId === clipId) {
+        setSelectedSubtitleAudioClipId(null);
+      }
+    } catch (error) {
+      setSubtitleAudioError(
+        error instanceof Error ? error.message : "Không thể xóa audio clip.",
+      );
+    } finally {
+      setSubtitleAudioClipActionBusy(false);
+    }
+  };
+  const trimSubtitleAudioSilence = async (cueId) => {
+    if (!job || subtitleAudioClipActionBusy) return;
+    setSubtitleAudioClipActionBusy(true);
+    setSubtitleAudioError(null);
+    try {
+      const response = await fetch(
+        `/api/video-dubbing/jobs/${job.id}/subtitle-audio/trim-silence`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(cueId ? { cueId } : {}),
+        },
+      );
+      const result = await response.json();
+      if (!response.ok || !Array.isArray(result.clips)) {
+        throw new Error(result.error || "Không thể cắt silence audio.");
+      }
+      if (Array.isArray(result.items)) setSubtitleAudioItems(result.items);
+      setSubtitleAudioClips(result.clips);
+      if (result.changedCount > 0) {
+        setSubtitleAudioMasterDirty(true);
+      }
+      if (
+        selectedSubtitleAudioClipId &&
+        !result.clips.some((clip) => clip.id === selectedSubtitleAudioClipId)
+      ) {
+        const replacement = cueId
+          ? result.clips.find((clip) => clip.cueId === cueId)
+          : null;
+        setSelectedSubtitleAudioClipId(replacement?.id ?? null);
+      }
+    } catch (error) {
+      setSubtitleAudioError(
+        error instanceof Error ? error.message : "Không thể cắt silence audio.",
+      );
+    } finally {
+      setSubtitleAudioClipActionBusy(false);
     }
   };
   const saveAutoPipelineConfig = async (config = autoPipelineConfig) => {
@@ -5451,6 +5663,10 @@ export default function VideoDubbingTab() {
   );
   useEffect(() => {
     setSubtitleAudioItems([]);
+    setSubtitleAudioClips([]);
+    setSelectedSubtitleAudioClipId(null);
+    setSubtitleAudioRazorMode(false);
+    setSubtitleAudioMasterDirty(false);
     setSubtitleAudioError(null);
     setSubtitleAudioDrafts({});
     subtitleAudioPlaybackIdRef.current = null;
@@ -5461,6 +5677,20 @@ export default function VideoDubbingTab() {
       player.removeAttribute("src");
       player.load();
     }
+    if (!job?.id) return;
+    let active = true;
+    void fetch(`/api/video-dubbing/jobs/${job.id}/subtitle-audio`)
+      .then(async (response) => {
+        if (!response.ok) return;
+        const result = await response.json();
+        if (!active) return;
+        if (Array.isArray(result.items)) setSubtitleAudioItems(result.items);
+        if (Array.isArray(result.clips)) setSubtitleAudioClips(result.clips);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
   }, [job?.id]);
   useEffect(
     () => () => {
@@ -5536,7 +5766,8 @@ export default function VideoDubbingTab() {
     }
   }, [video?.job?.id, video?.fileName, subtitleFiles, activeProject]);
   useEffect(() => {
-    if (videoWorkspaceTab !== "preview" || !job?.id) return;
+    if (videoWorkspaceTab !== "preview" || !job?.id || isMasterGenerating)
+      return;
     if (subtitleAudioInput.length) {
       subtitleAudioKnownNonEmptyJobIdsRef.current.add(job.id);
     } else if (!subtitleAudioKnownNonEmptyJobIdsRef.current.has(job.id)) {
@@ -5560,6 +5791,9 @@ export default function VideoDubbingTab() {
           }
           if (requestId === subtitleAudioSyncRequestRef.current) {
             setSubtitleAudioItems(result.items);
+            if (Array.isArray(result.clips)) {
+              setSubtitleAudioClips(result.clips);
+            }
           }
         })
         .catch((error) => {
@@ -5580,7 +5814,14 @@ export default function VideoDubbingTab() {
       window.clearTimeout(timer);
       subtitleAudioSyncRequestRef.current += 1;
     };
-  }, [videoWorkspaceTab, job?.id, subtitleAudioInputKey]);
+  }, [
+    videoWorkspaceTab,
+    job?.id,
+    subtitleAudioInputKey,
+    isMasterGenerating,
+    job?.masterGeneration?.status,
+    job?.masterGeneration?.audioVersion,
+  ]);
   const updatePreviewSubtitleCues = (update) => {
     if (!job) return;
     setSubtitleCueOverridesByVideoId((current) => {
@@ -5726,7 +5967,7 @@ export default function VideoDubbingTab() {
     player.pause();
     const playbackId = item.id;
     subtitleAudioPlaybackIdRef.current = playbackId;
-    player.src = `${item.audioUrl}?v=${encodeURIComponent(item.generatedText || "")}`;
+    player.src = `${item.audioUrl}?v=${encodeURIComponent(String(item.updatedAt || item.generatedText || ""))}`;
     setSubtitleAudioError(null);
     try {
       await player.play();
@@ -5974,8 +6215,16 @@ export default function VideoDubbingTab() {
         }
         return;
       }
+      if (key === "escape" && subtitleAudioRazorMode) {
+        event.preventDefault();
+        setSubtitleAudioRazorMode(false);
+        return;
+      }
       if (event.key !== "Delete" || hasModifier) return;
-      if (selectedTextOverlay !== null) {
+      if (selectedSubtitleAudioClipId) {
+        event.preventDefault();
+        void deleteSubtitleAudioClip(selectedSubtitleAudioClipId);
+      } else if (selectedTextOverlay !== null) {
         const cue = textOverlays[selectedTextOverlay];
         if (!cue || cue.isTitle) return;
         event.preventDefault();
@@ -5998,6 +6247,8 @@ export default function VideoDubbingTab() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
     timelineWorkspaceTab,
+    selectedSubtitleAudioClipId,
+    subtitleAudioRazorMode,
     selectedTextOverlay,
     selectedSubtitleCue,
     textOverlays,
@@ -7332,6 +7583,17 @@ export default function VideoDubbingTab() {
     startSubtitleTimelineDrag,
     startTextOverlayPreviewDrag,
     stopCharacterCardOcrWorker,
+    subtitleAudioClips,
+    selectedSubtitleAudioClipId,
+    setSelectedSubtitleAudioClipId,
+    subtitleAudioRazorMode,
+    setSubtitleAudioRazorMode,
+    subtitleAudioClipActionBusy,
+    subtitleAudioMasterDirty,
+    moveSubtitleAudioClips,
+    splitSubtitleAudioClip,
+    deleteSubtitleAudioClip,
+    trimSubtitleAudioSilence,
     subtitleAudioDrafts,
     subtitleAudioError,
     subtitleAudioFilterOpen,

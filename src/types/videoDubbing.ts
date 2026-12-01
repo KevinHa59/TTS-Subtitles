@@ -398,3 +398,14 @@ export interface SrtAnalysis {
   invalidBlockCount: number;
   items: SubtitleItem[];
 }
+
+export interface VideoDubbingSubtitleAudioClip {
+  id: string;
+  cueId: string;
+  fileName: string;
+  startTime: number;
+  durationSeconds: number;
+  peaks?: number[];
+  updatedAt?: number;
+  audioUrl?: string;
+}

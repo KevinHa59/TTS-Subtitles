@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { LoaderCircle, Pause, Play, RefreshCw, Trash2 } from "lucide-react";
+import { LoaderCircle, Pause, Play, RefreshCw, Trash2, VolumeX } from "lucide-react";
 
 import { useVideoDubbing } from "./VideoDubbingContext";
 
@@ -19,6 +19,8 @@ export default function SubtitleAudioList(props) {
     seekSubtitleTimeline,
     selectedVoice,
     setSubtitleAudioDrafts,
+    subtitleAudioClipActionBusy = false,
+    subtitleAudioClips = [],
     subtitleAudioDrafts = {},
     subtitleAudioInput = [],
     subtitleAudioItems = [],
@@ -26,6 +28,7 @@ export default function SubtitleAudioList(props) {
     subtitleAudioPlayingId,
     subtitleAudioRegeneratingId,
     subtitleAudioSyncing,
+    trimSubtitleAudioSilence,
   } = { ...context, ...props };
 
   const containerRef = useRef(null);
@@ -60,6 +63,9 @@ export default function SubtitleAudioList(props) {
           const audio = subtitleAudioItems.find(
             (entry) => entry.id === item.id,
           );
+          const cueClipCount = subtitleAudioClips.filter(
+            (clip) => clip.cueId === item.id,
+          ).length;
           const editedAfterAudio = Boolean(
             audio?.audioUrl && audio.generatedText !== item.text,
           );
@@ -129,6 +135,14 @@ export default function SubtitleAudioList(props) {
                       title="Audio vẫn dùng nội dung trước khi sửa chữ"
                     >
                       Audio cũ
+                    </span>
+                  )}
+                  {cueClipCount > 1 && (
+                    <span
+                      className="shrink-0 rounded border border-emerald-500/30 bg-emerald-500/15 px-1.5 py-0.5 text-[9px] font-semibold text-emerald-300"
+                      title={`Audio câu này đã được cắt thành ${cueClipCount} phần trên timeline`}
+                    >
+                      {cueClipCount} phần
                     </span>
                   )}
                 </div>
@@ -213,6 +227,24 @@ export default function SubtitleAudioList(props) {
                     <RefreshCw className="h-3 w-3" />
                   )}
                   Tạo lại
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void trimSubtitleAudioSilence?.(item.id)}
+                  disabled={
+                    (!audio?.audioUrl && cueClipCount === 0) ||
+                    subtitleAudioClipActionBusy ||
+                    subtitleAudioSyncing ||
+                    Boolean(subtitleAudioRegeneratingId) ||
+                    subtitleAudioMasterBusy ||
+                    isMasterGenerating ||
+                    isMediaProcessing
+                  }
+                  className="inline-flex h-7 items-center gap-1 rounded-md border border-teal-500/30 bg-teal-500/10 px-2 text-[10px] font-semibold text-teal-200 hover:bg-teal-500/20 disabled:cursor-not-allowed disabled:opacity-40"
+                  title={`Cắt bỏ khoảng lặng audio câu ${item.index} (giữ nguyên mốc thời gian các đoạn có tiếng)`}
+                >
+                  <VolumeX className="h-3 w-3" />
+                  Cắt silence
                 </button>
                 <button
                   type="button"

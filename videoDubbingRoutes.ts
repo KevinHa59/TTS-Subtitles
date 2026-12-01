@@ -887,6 +887,7 @@ export function createVideoDubbingRouter(
       return res.json({
         success: true,
         items: masterCoordinator.getSubtitleAudioItems(req.params.jobId),
+        clips: masterCoordinator.getSubtitleAudioClips(req.params.jobId),
       });
     } catch (error) {
       return res.status(500).json({
@@ -913,12 +914,14 @@ export function createVideoDubbingRouter(
         .json({ error: "Không tìm thấy job Video Dubbing." });
     }
     try {
+      const items = masterCoordinator.syncSubtitleAudioItems(
+        req.params.jobId,
+        req.body?.items,
+      );
       return res.json({
         success: true,
-        items: masterCoordinator.syncSubtitleAudioItems(
-          req.params.jobId,
-          req.body?.items,
-        ),
+        items,
+        clips: masterCoordinator.getSubtitleAudioClips(req.params.jobId),
       });
     } catch (error) {
       return res.status(400).json({
@@ -929,6 +932,183 @@ export function createVideoDubbingRouter(
       });
     }
   });
+
+  router.put(
+    "/jobs/:jobId/subtitle-audio/clips",
+    (req: Request, res: Response) => {
+      if (!masterCoordinator) {
+        return res
+          .status(501)
+          .json({ error: "Audio từng câu chưa được cấu hình." });
+      }
+      if (!videoDubbingManager.isValidJobId(req.params.jobId)) {
+        return res.status(400).json({ error: "ID job video không hợp lệ." });
+      }
+      if (!videoDubbingManager.getJob(req.params.jobId)) {
+        return res
+          .status(404)
+          .json({ error: "Không tìm thấy job Video Dubbing." });
+      }
+      try {
+        const result = masterCoordinator.updateSubtitleAudioClips(
+          req.params.jobId,
+          req.body?.clips,
+        );
+        return res.json({ success: true, ...result });
+      } catch (error) {
+        return res.status(400).json({
+          error:
+            error instanceof Error
+              ? error.message
+              : "Không thể cập nhật vị trí audio clip.",
+        });
+      }
+    },
+  );
+
+  router.post(
+    "/jobs/:jobId/subtitle-audio/clips/:clipId/split",
+    (req: Request, res: Response) => {
+      if (!masterCoordinator) {
+        return res
+          .status(501)
+          .json({ error: "Audio từng câu chưa được cấu hình." });
+      }
+      if (!videoDubbingManager.isValidJobId(req.params.jobId)) {
+        return res.status(400).json({ error: "ID job video không hợp lệ." });
+      }
+      if (!videoDubbingManager.getJob(req.params.jobId)) {
+        return res
+          .status(404)
+          .json({ error: "Không tìm thấy job Video Dubbing." });
+      }
+      try {
+        const result = masterCoordinator.splitSubtitleAudioClip(
+          req.params.jobId,
+          req.params.clipId,
+          Number(req.body?.splitTime),
+        );
+        return res.json({ success: true, ...result });
+      } catch (error) {
+        return res.status(400).json({
+          error:
+            error instanceof Error
+              ? error.message
+              : "Không thể cắt audio clip.",
+        });
+      }
+    },
+  );
+
+  router.delete(
+    "/jobs/:jobId/subtitle-audio/clips/:clipId",
+    (req: Request, res: Response) => {
+      if (!masterCoordinator) {
+        return res
+          .status(501)
+          .json({ error: "Audio từng câu chưa được cấu hình." });
+      }
+      if (!videoDubbingManager.isValidJobId(req.params.jobId)) {
+        return res.status(400).json({ error: "ID job video không hợp lệ." });
+      }
+      if (!videoDubbingManager.getJob(req.params.jobId)) {
+        return res
+          .status(404)
+          .json({ error: "Không tìm thấy job Video Dubbing." });
+      }
+      try {
+        const result = masterCoordinator.deleteSubtitleAudioClip(
+          req.params.jobId,
+          req.params.clipId,
+        );
+        return res.json({ success: true, ...result });
+      } catch (error) {
+        return res.status(400).json({
+          error:
+            error instanceof Error
+              ? error.message
+              : "Không thể xóa audio clip.",
+        });
+      }
+    },
+  );
+
+  router.get(
+    "/jobs/:jobId/subtitle-audio/clips/:clipId",
+    (req: Request, res: Response) => {
+      if (!masterCoordinator) {
+        return res.status(501).end("Audio từng câu chưa được cấu hình.");
+      }
+      if (
+        !videoDubbingManager.isValidJobId(req.params.jobId) ||
+        !videoDubbingManager.getJob(req.params.jobId)
+      ) {
+        return res.status(404).end("Không tìm thấy job Video Dubbing.");
+      }
+      try {
+        const filePath = masterCoordinator.getSubtitleAudioClipPath(
+          req.params.jobId,
+          req.params.clipId,
+        );
+        if (!filePath) {
+          return res.status(404).end("Audio clip chưa sẵn sàng.");
+        }
+        res.setHeader("Cache-Control", "no-store, must-revalidate");
+        res.type("audio/wav");
+        return res.sendFile(filePath, (error) => {
+          if (error && !res.headersSent) {
+            console.error("[VideoDubbing] Lỗi gửi audio clip:", error);
+            res.status(500).end();
+          }
+        });
+      } catch (error) {
+        return res
+          .status(500)
+          .end(
+            error instanceof Error
+              ? error.message
+              : "Không thể gửi audio clip.",
+          );
+      }
+    },
+  );
+
+  router.post(
+    "/jobs/:jobId/subtitle-audio/trim-silence",
+    (req: Request, res: Response) => {
+      if (!masterCoordinator) {
+        return res
+          .status(501)
+          .json({ error: "Audio từng câu chưa được cấu hình." });
+      }
+      if (!videoDubbingManager.isValidJobId(req.params.jobId)) {
+        return res.status(400).json({ error: "ID job video không hợp lệ." });
+      }
+      if (!videoDubbingManager.getJob(req.params.jobId)) {
+        return res
+          .status(404)
+          .json({ error: "Không tìm thấy job Video Dubbing." });
+      }
+      const cueId =
+        typeof req.body?.cueId === "string" && req.body.cueId.trim()
+          ? req.body.cueId.trim()
+          : undefined;
+      try {
+        const result = masterCoordinator.trimSilenceFromSubtitleAudioClips(
+          req.params.jobId,
+          cueId,
+        );
+        return res.json({ success: true, ...result });
+      } catch (error) {
+        return res.status(400).json({
+          error:
+            error instanceof Error
+              ? error.message
+              : "Không thể cắt silence audio.",
+        });
+      }
+    },
+  );
 
   router.post(
     "/jobs/:jobId/subtitle-audio/:cueId/regenerate",
@@ -964,11 +1144,11 @@ export function createVideoDubbingRouter(
         return res.status(400).json({ error: "ID câu phụ đề không khớp." });
       }
       try {
-        const items = await masterCoordinator.regenerateSubtitleAudioItem(
+        const result = await masterCoordinator.regenerateSubtitleAudioItem(
           req.params.jobId,
           req.body,
         );
-        return res.json({ success: true, items });
+        return res.json({ success: true, ...result });
       } catch (error) {
         return res.status(400).json({
           error:
@@ -993,15 +1173,19 @@ export function createVideoDubbingRouter(
         return res.status(404).end("Không tìm thấy job Video Dubbing.");
       }
       try {
-        const filePath = masterCoordinator.getSubtitleAudioPath(
+        const playback = masterCoordinator.getSubtitleAudioCuePlaybackWav(
           req.params.jobId,
           req.params.cueId,
         );
-        if (!filePath)
+        if (!playback) {
           return res.status(404).end("Audio câu phụ đề chưa sẵn sàng.");
+        }
         res.setHeader("Cache-Control", "no-store, must-revalidate");
         res.type("audio/wav");
-        return res.sendFile(filePath, (error) => {
+        if (playback.buffer) {
+          return res.send(playback.buffer);
+        }
+        return res.sendFile(playback.filePath!, (error) => {
           if (error && !res.headersSent) {
             console.error("[VideoDubbing] Lỗi gửi audio phụ đề:", error);
             res.status(500).end();
