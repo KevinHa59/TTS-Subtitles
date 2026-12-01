@@ -66,6 +66,7 @@ export const LOCAL_MODEL_FILES: Record<string, string | string[]> = {
   "local:kevinha_42": "kevinha_42.onnx",
   "local:kevinha_55": "kevinha_55.onnx",
   "local:kevinha_75": "kevinha_75.onnx",
+  "local:kevinha_88": "kevinha_88.onnx",
   [CSA_VOICE_MODEL_ID]: "vi_VN-csa-voice-piper-v3-medium.onnx",
 };
 
@@ -311,6 +312,17 @@ export const AVAILABLE_MODELS: VoiceDefinition[] = [
     id: "local:kevinha_75",
     modelId: "local:kevinha_75",
     name: "Kevin Hà v75",
+    tag: "Nam · Miền Nam · Giọng tùy chỉnh (Offline)",
+    gender: "male",
+    description: "Giọng nam tùy chỉnh của Kevin Hà.",
+    sampleText:
+      "Ta là tông chủ Thanh Vân Tiên Tông, Phong Thanh Dương. Cẩn tuân tông chủ chi lệnh.",
+    recommended: false,
+  },
+  {
+    id: "local:kevinha_88",
+    modelId: "local:kevinha_88",
+    name: "Kevin Hà v88",
     tag: "Nam · Miền Nam · Giọng tùy chỉnh (Offline)",
     gender: "male",
     description: "Giọng nam tùy chỉnh của Kevin Hà.",

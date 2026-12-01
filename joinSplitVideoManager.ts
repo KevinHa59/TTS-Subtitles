@@ -16,7 +16,7 @@ import type {
 const MAX_UPLOAD_BYTES = 4 * 1024 * 1024 * 1024;
 const MAX_PROCESS_OUTPUT_BYTES = 64 * 1024 * 1024;
 const PROCESS_TIMEOUT_MS = 2 * 60 * 60 * 1000;
-const SUPPORTED_EXTENSIONS = new Set([".mp4", ".mkv", ".mov", ".avi", ".webm", ".m4v"]);
+const SUPPORTED_EXTENSIONS = new Set([".mp4", ".mkv", ".mov", ".avi", ".webm", ".m4v", ".ts"]);
 
 interface ProbeStream {
   codec_type?: string;

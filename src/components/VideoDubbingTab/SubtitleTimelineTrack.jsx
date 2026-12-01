@@ -1,8 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { DEFAULT_TEXT_TRACK_ID } from "./constants";
-import { formatDuration, formatElapsed, formatTimelineRulerTime } from "./helpers";
+import {
+  formatDuration,
+  formatElapsed,
+  formatTimelineRulerTime,
+} from "./helpers";
 
 import { useVideoDubbing } from "./VideoDubbingContext";
+import SubtitleAudioTimelineTrack from "../video-dubbing/SubtitleAudioTimelineTrack";
 
 const vocalsPeaksCache = new Map();
 const ttsPeaksCache = new Map();
@@ -193,7 +198,7 @@ export default function SubtitleTimelineTrack(props) {
 
   const ttsMasterAvailable = Boolean(
     job?.masterGeneration?.sizeBytes &&
-      job?.masterGeneration?.durationSeconds !== undefined,
+    job?.masterGeneration?.durationSeconds !== undefined,
   );
   const ttsMasterVersion =
     job?.masterGeneration?.audioVersion ||
@@ -351,7 +356,7 @@ export default function SubtitleTimelineTrack(props) {
     showTtsMasterTimeline,
   ]);
 
-  const TTS_TRACK_HEIGHT = 44;
+  const TTS_TRACK_HEIGHT = 30;
 
   return (
     <div
@@ -495,6 +500,7 @@ export default function SubtitleTimelineTrack(props) {
               }}
             />
           )}
+
           {/* Nền waveform Voice đã tách cho timeline phụ đề đầu tiên (lane 0) */}
           <div
             className="pointer-events-none absolute left-0 top-[5px] z-0 overflow-hidden rounded-md border border-violet-500/25 bg-violet-950/20"
@@ -633,6 +639,8 @@ export default function SubtitleTimelineTrack(props) {
             </div>
           )}
         </div>
+        {/* Subtitle Cue Audio Timeline Track (nằm dưới timeline phụ đề mặc định) */}
+        <SubtitleAudioTimelineTrack />
         {/* Track Timeline TTS Master (nằm dưới timeline phụ đề mặc định) */}
         {showTtsMasterTimeline && ttsMasterAvailable && (
           <div
@@ -821,9 +829,7 @@ export default function SubtitleTimelineTrack(props) {
                 seekSubtitleTimeline(position * subtitleTimelineDuration);
               }}
             >
-              <span
-                className="pointer-events-none sticky left-2 z-0 inline-flex items-center text-[10px] font-bold uppercase tracking-wider text-violet-300/40 select-none"
-              >
+              <span className="pointer-events-none sticky left-2 z-0 inline-flex items-center text-[10px] font-bold uppercase tracking-wider text-violet-300/40 select-none">
                 {track.name}
               </span>
               <span
