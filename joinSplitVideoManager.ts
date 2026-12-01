@@ -13,10 +13,18 @@ import type {
   JoinSplitVideoStream,
 } from "./src/types/joinSplitVideo";
 
-const MAX_UPLOAD_BYTES = 4 * 1024 * 1024 * 1024;
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024 * 1024;
 const MAX_PROCESS_OUTPUT_BYTES = 64 * 1024 * 1024;
 const PROCESS_TIMEOUT_MS = 2 * 60 * 60 * 1000;
-const SUPPORTED_EXTENSIONS = new Set([".mp4", ".mkv", ".mov", ".avi", ".webm", ".m4v", ".ts"]);
+const SUPPORTED_EXTENSIONS = new Set([
+  ".mp4",
+  ".mkv",
+  ".mov",
+  ".avi",
+  ".webm",
+  ".m4v",
+  ".ts",
+]);
 
 interface ProbeStream {
   codec_type?: string;
@@ -114,7 +122,9 @@ function streamDetails(stream: ProbeStream): JoinSplitVideoStream {
     channelLayout: stream.channel_layout,
     extradataHash: stream.extradata_hash,
     sampleFormat: stream.sample_fmt,
-    bitsPerRawSample: stream.bits_per_raw_sample ? Number(stream.bits_per_raw_sample) : undefined,
+    bitsPerRawSample: stream.bits_per_raw_sample
+      ? Number(stream.bits_per_raw_sample)
+      : undefined,
     bitsPerCodedSample: stream.bits_per_coded_sample,
   };
 }
@@ -171,7 +181,9 @@ function runProcess(
           const match = /^out_time_(?:us|ms)=(\d+)$/.exec(line);
           if (match) {
             const elapsed = Number(match[1]) / 1_000_000;
-            onProgress(Math.min(99, Math.max(0, elapsed / progressDuration * 100)));
+            onProgress(
+              Math.min(99, Math.max(0, (elapsed / progressDuration) * 100)),
+            );
           }
         }
       }
@@ -182,7 +194,11 @@ function runProcess(
     child.once("error", (error) => {
       clearTimeout(timeout);
       signal?.removeEventListener("abort", abort);
-      reject(new Error(`Không thể chạy ${path.basename(executable)}: ${error.message}`));
+      reject(
+        new Error(
+          `Không thể chạy ${path.basename(executable)}: ${error.message}`,
+        ),
+      );
     });
     child.once("close", (code) => {
       clearTimeout(timeout);
@@ -194,7 +210,12 @@ function runProcess(
       } else if (code === 0) {
         resolve(stdout);
       } else {
-        reject(new Error(stderr.trim() || `${path.basename(executable)} kết thúc với mã ${code}.`));
+        reject(
+          new Error(
+            stderr.trim() ||
+              `${path.basename(executable)} kết thúc với mã ${code}.`,
+          ),
+        );
       }
     });
   });
@@ -276,16 +297,21 @@ function getVideoEncoderArgs(
   if (encoder.endsWith("_qsv")) {
     const isTenBit = /10|12/.test(video.pixelFormat || "");
     return [
-      "-c:v", encoder,
-      "-preset", "veryfast",
-      "-global_quality", "23",
-      "-pix_fmt", isTenBit ? "p010le" : "nv12",
+      "-c:v",
+      encoder,
+      "-preset",
+      "veryfast",
+      "-global_quality",
+      "23",
+      "-pix_fmt",
+      isTenBit ? "p010le" : "nv12",
     ];
   }
   const args = ["-c:v", encoder];
   if (encoder === "libx264" || encoder === "libx265") {
     args.push("-crf", "18");
-    if (Number.isInteger(video.hasBFrames)) args.push("-bf", String(video.hasBFrames));
+    if (Number.isInteger(video.hasBFrames))
+      args.push("-bf", String(video.hasBFrames));
   } else if (encoder === "libvpx-vp9" || encoder === "libaom-av1") {
     args.push("-crf", "30", "-b:v", "0");
   } else {
@@ -298,7 +324,8 @@ function getVideoEncoderArgs(
 function outputExtension(source: JoinSplitVideoSource): string {
   if (
     ["h264", "hevc"].includes(source.video.codecName) &&
-    (!source.audio || ["aac", "mp3", "ac3", "alac"].includes(source.audio.codecName))
+    (!source.audio ||
+      ["aac", "mp3", "ac3", "alac"].includes(source.audio.codecName))
   ) {
     return ".mp4";
   }
@@ -314,21 +341,27 @@ function outputExtension(source: JoinSplitVideoSource): string {
 export class JoinSplitVideoManager {
   private readonly sources = new Map<string, StoredSource>();
   private readonly exports = new Map<string, StoredExport>();
-  private readonly exportProgress = new Map<string, {
-    status: "running" | "done" | "error" | "cancelled";
-    percent: number;
-    message: string;
-    strategy?: "checking" | "stream-copy" | "encode" | "fallback";
-    updatedAt: number;
-    controller: AbortController;
-  }>();
-  private readonly uploadProgress = new Map<string, {
-    status: "processing" | "done" | "error";
-    percent: number;
-    stage: string;
-    updatedAt: number;
-    error?: string;
-  }>();
+  private readonly exportProgress = new Map<
+    string,
+    {
+      status: "running" | "done" | "error" | "cancelled";
+      percent: number;
+      message: string;
+      strategy?: "checking" | "stream-copy" | "encode" | "fallback";
+      updatedAt: number;
+      controller: AbortController;
+    }
+  >();
+  private readonly uploadProgress = new Map<
+    string,
+    {
+      status: "processing" | "done" | "error";
+      percent: number;
+      stage: string;
+      updatedAt: number;
+      error?: string;
+    }
+  >();
 
   constructor(
     private readonly options: {
@@ -343,7 +376,10 @@ export class JoinSplitVideoManager {
   }
 
   private get manifestPath(): string {
-    return path.join(this.options.storageDirectory, ".join-split-manifest.json");
+    return path.join(
+      this.options.storageDirectory,
+      ".join-split-manifest.json",
+    );
   }
 
   private restorePersistedState(): void {
@@ -359,12 +395,16 @@ export class JoinSplitVideoManager {
       const source = entry?.source;
       const diskName = entry?.fileName;
       if (
-        !source || typeof source.id !== "string" ||
+        !source ||
+        typeof source.id !== "string" ||
         typeof source.fileName !== "string" ||
-        typeof diskName !== "string" || path.basename(diskName) !== diskName
-      ) continue;
+        typeof diskName !== "string" ||
+        path.basename(diskName) !== diskName
+      )
+        continue;
       const filePath = path.join(this.options.storageDirectory, diskName);
-      if (fs.existsSync(filePath)) this.sources.set(source.id, { source, filePath });
+      if (fs.existsSync(filePath))
+        this.sources.set(source.id, { source, filePath });
     }
     for (const entry of raw.exports) {
       if (
@@ -372,10 +412,18 @@ export class JoinSplitVideoManager {
         typeof entry.fileName !== "string" ||
         typeof entry.fileNameOnDisk !== "string" ||
         path.basename(entry.fileNameOnDisk) !== entry.fileNameOnDisk
-      ) continue;
-      const filePath = path.join(this.options.storageDirectory, entry.fileNameOnDisk);
+      )
+        continue;
+      const filePath = path.join(
+        this.options.storageDirectory,
+        entry.fileNameOnDisk,
+      );
       if (fs.existsSync(filePath)) {
-        this.exports.set(entry.id, { id: entry.id, fileName: entry.fileName, filePath });
+        this.exports.set(entry.id, {
+          id: entry.id,
+          fileName: entry.fileName,
+          filePath,
+        });
       }
     }
     this.persistState();
@@ -387,11 +435,14 @@ export class JoinSplitVideoManager {
         source,
         fileName: path.basename(filePath),
       })),
-      exports: Array.from(this.exports.values(), ({ id, fileName, filePath }) => ({
-        id,
-        fileName,
-        fileNameOnDisk: path.basename(filePath),
-      })),
+      exports: Array.from(
+        this.exports.values(),
+        ({ id, fileName, filePath }) => ({
+          id,
+          fileName,
+          fileNameOnDisk: path.basename(filePath),
+        }),
+      ),
     };
     const temporaryPath = `${this.manifestPath}.tmp`;
     fs.writeFileSync(temporaryPath, JSON.stringify(manifest), "utf8");
@@ -405,12 +456,15 @@ export class JoinSplitVideoManager {
       ...Array.from(this.sources.values(), (source) => source.filePath),
       ...Array.from(this.exports.values(), (output) => output.filePath),
     ]);
-    for (const entry of fs.readdirSync(this.options.storageDirectory, { withFileTypes: true })) {
+    for (const entry of fs.readdirSync(this.options.storageDirectory, {
+      withFileTypes: true,
+    })) {
       if (!entry.isFile()) continue;
       const filePath = path.join(this.options.storageDirectory, entry.name);
       if (retainedFiles.has(filePath)) continue;
       try {
-        if (fs.statSync(filePath).mtimeMs < expiry) fs.rmSync(filePath, { force: true });
+        if (fs.statSync(filePath).mtimeMs < expiry)
+          fs.rmSync(filePath, { force: true });
       } catch (error) {
         console.error("[JoinSplitVideo] Không thể dọn tệp cũ:", error);
       }
@@ -420,7 +474,8 @@ export class JoinSplitVideoManager {
   beginUpload(uploadId: string): void {
     const expiry = Date.now() - 30 * 60 * 1000;
     for (const [id, progress] of this.uploadProgress) {
-      if (progress.status !== "processing" && progress.updatedAt < expiry) this.uploadProgress.delete(id);
+      if (progress.status !== "processing" && progress.updatedAt < expiry)
+        this.uploadProgress.delete(id);
     }
     this.uploadProgress.set(uploadId, {
       status: "processing",
@@ -442,7 +497,11 @@ export class JoinSplitVideoManager {
     return { status, percent, stage, ...(error ? { error } : {}) };
   }
 
-  private reportUploadProgress(uploadId: string | undefined, percent: number, stage: string): void {
+  private reportUploadProgress(
+    uploadId: string | undefined,
+    percent: number,
+    stage: string,
+  ): void {
     if (!uploadId) return;
     const progress = this.uploadProgress.get(uploadId);
     if (!progress || progress.status !== "processing") return;
@@ -463,7 +522,10 @@ export class JoinSplitVideoManager {
     }
 
     const id = randomUUID();
-    const filePath = path.join(this.options.storageDirectory, `${id}${extension}`);
+    const filePath = path.join(
+      this.options.storageDirectory,
+      `${id}${extension}`,
+    );
     let bytes = 0;
     try {
       await pipeline(
@@ -483,25 +545,49 @@ export class JoinSplitVideoManager {
       );
       if (!bytes) throw new Error("Video rỗng.");
 
-      this.reportUploadProgress(uploadId, 62, "Đã nhận file · đang đọc thông số video…");
+      this.reportUploadProgress(
+        uploadId,
+        62,
+        "Đã nhận file · đang đọc thông số video…",
+      );
       const rawProbe = await runProcess(this.options.ffprobePath, [
-        "-v", "error", "-show_streams", "-show_format", "-show_data_hash", "sha256",
-        "-of", "json", filePath,
+        "-v",
+        "error",
+        "-show_streams",
+        "-show_format",
+        "-show_data_hash",
+        "sha256",
+        "-of",
+        "json",
+        filePath,
       ]);
       const probe = JSON.parse(rawProbe) as ProbeResult;
-      const videoStream = probe.streams?.find((stream) => stream.codec_type === "video");
-      const audioStream = probe.streams?.find((stream) => stream.codec_type === "audio");
-      if (!videoStream?.codec_name || !videoStream.width || !videoStream.height) {
+      const videoStream = probe.streams?.find(
+        (stream) => stream.codec_type === "video",
+      );
+      const audioStream = probe.streams?.find(
+        (stream) => stream.codec_type === "audio",
+      );
+      if (
+        !videoStream?.codec_name ||
+        !videoStream.width ||
+        !videoStream.height
+      ) {
         throw new Error("Không tìm thấy video stream hợp lệ trong tệp.");
       }
       const video = streamDetails(videoStream);
       const durationSeconds = Number(videoStream.duration);
       const formatDuration = Number(probe.format?.duration);
-      const resolvedDuration = Number.isFinite(durationSeconds) && durationSeconds > 0
-        ? durationSeconds
-        : formatDuration;
+      const resolvedDuration =
+        Number.isFinite(durationSeconds) && durationSeconds > 0
+          ? durationSeconds
+          : formatDuration;
       const frameRate = video.frameRate;
-      if (!Number.isFinite(resolvedDuration) || resolvedDuration <= 0 || !frameRate) {
+      if (
+        !Number.isFinite(resolvedDuration) ||
+        resolvedDuration <= 0 ||
+        !frameRate
+      ) {
         throw new Error("Không đọc được thời lượng hoặc frame rate của video.");
       }
       const nominalFrameRate = parseRate(videoStream.r_frame_rate);
@@ -509,25 +595,41 @@ export class JoinSplitVideoManager {
         nominalFrameRate > 0 &&
         Math.abs(frameRate - nominalFrameRate) > nominalFrameRate * 0.001
       ) {
-        throw new Error("Video có frame rate biến đổi (VFR); cắt theo frame hiện chỉ hỗ trợ video CFR.");
+        throw new Error(
+          "Video có frame rate biến đổi (VFR); cắt theo frame hiện chỉ hỗ trợ video CFR.",
+        );
       }
 
       let keyframeTimes: number[] | null = null;
       const declaredFrameCount = Number(videoStream.nb_frames);
-      const frameCount = Number.isSafeInteger(declaredFrameCount) && declaredFrameCount > 0
-        ? declaredFrameCount
-        : Math.max(1, Math.round(resolvedDuration * frameRate));
+      const frameCount =
+        Number.isSafeInteger(declaredFrameCount) && declaredFrameCount > 0
+          ? declaredFrameCount
+          : Math.max(1, Math.round(resolvedDuration * frameRate));
       let scannedFrames = 0;
       try {
         this.reportUploadProgress(uploadId, 65, "Đang lập chỉ mục keyframe…");
-        const parsedStartTime = Number(videoStream.start_time ?? probe.format?.start_time ?? 0);
-        const streamStartTime = Number.isFinite(parsedStartTime) ? parsedStartTime : 0;
+        const parsedStartTime = Number(
+          videoStream.start_time ?? probe.format?.start_time ?? 0,
+        );
+        const streamStartTime = Number.isFinite(parsedStartTime)
+          ? parsedStartTime
+          : 0;
         const framesText = await runProcess(
           this.options.ffprobePath,
           [
-            "-v", "error", "-select_streams", "v:0", "-skip_frame", "nokey",
-            "-show_frames", "-show_entries", "frame=key_frame,best_effort_timestamp_time",
-            "-of", "csv=p=0", filePath,
+            "-v",
+            "error",
+            "-select_streams",
+            "v:0",
+            "-skip_frame",
+            "nokey",
+            "-show_frames",
+            "-show_entries",
+            "frame=key_frame,best_effort_timestamp_time",
+            "-of",
+            "csv=p=0",
+            filePath,
           ],
           32 * 1024 * 1024,
           undefined,
@@ -535,10 +637,17 @@ export class JoinSplitVideoManager {
           undefined,
           (line) => {
             const fields = line.trim().split(",");
-            if (Number(fields[0]) !== 1 || !Number.isFinite(Number(fields[1]))) return;
+            if (Number(fields[0]) !== 1 || !Number.isFinite(Number(fields[1])))
+              return;
             scannedFrames += 1;
             const timestamp = Number(fields[1]);
-            const progress = 65 + Math.min(1, Math.max(0, timestamp - streamStartTime) / resolvedDuration) * 34;
+            const progress =
+              65 +
+              Math.min(
+                1,
+                Math.max(0, timestamp - streamStartTime) / resolvedDuration,
+              ) *
+                34;
             this.reportUploadProgress(
               uploadId,
               progress,
@@ -552,10 +661,14 @@ export class JoinSplitVideoManager {
           if (Number(fields[0]) !== 1) continue;
           const timestamp = Number(fields[1]);
           if (!Number.isFinite(timestamp)) continue;
-          const frameIndex = Math.round((timestamp - streamStartTime) * frameRate);
-          if (frameIndex >= 0 && frameIndex < frameCount) keyframeTimes.push(frameIndex / frameRate);
+          const frameIndex = Math.round(
+            (timestamp - streamStartTime) * frameRate,
+          );
+          if (frameIndex >= 0 && frameIndex < frameCount)
+            keyframeTimes.push(frameIndex / frameRate);
         }
-        if (!keyframeTimes.length) throw new Error("FFprobe không trả về keyframe để lập chỉ mục.");
+        if (!keyframeTimes.length)
+          throw new Error("FFprobe không trả về keyframe để lập chỉ mục.");
       } catch (error) {
         console.warn(
           `[JoinSplitVideo] Không thể lập chỉ mục keyframe cho ${fileName}; các range sẽ được đánh dấu cần encode.`,
@@ -609,24 +722,36 @@ export class JoinSplitVideoManager {
   }
 
   async cleanStorage(): Promise<number> {
-    if (Array.from(this.exportProgress.values()).some((progress) => progress.status === "running")) {
-      throw new Error("Hãy đợi các tác vụ xuất video hoàn tất trước khi dọn dẹp.");
+    if (
+      Array.from(this.exportProgress.values()).some(
+        (progress) => progress.status === "running",
+      )
+    ) {
+      throw new Error(
+        "Hãy đợi các tác vụ xuất video hoàn tất trước khi dọn dẹp.",
+      );
     }
 
-    const entries = await fs.promises.readdir(this.options.storageDirectory, { withFileTypes: true });
-    const results = await Promise.all(entries.map(async (entry) => {
-      const filePath = path.join(this.options.storageDirectory, entry.name);
-      try {
-        await fs.promises.rm(filePath, { recursive: true, force: true });
-        return null;
-      } catch (error) {
-        console.error(`[JoinSplitVideo] Không thể dọn ${entry.name}:`, error);
-        return entry.name;
-      }
-    }));
+    const entries = await fs.promises.readdir(this.options.storageDirectory, {
+      withFileTypes: true,
+    });
+    const results = await Promise.all(
+      entries.map(async (entry) => {
+        const filePath = path.join(this.options.storageDirectory, entry.name);
+        try {
+          await fs.promises.rm(filePath, { recursive: true, force: true });
+          return null;
+        } catch (error) {
+          console.error(`[JoinSplitVideo] Không thể dọn ${entry.name}:`, error);
+          return entry.name;
+        }
+      }),
+    );
     const failed = results.filter((name): name is string => name !== null);
     if (failed.length) {
-      throw new Error(`Không thể dọn ${failed.length} mục: ${failed.join(", ")}.`);
+      throw new Error(
+        `Không thể dọn ${failed.length} mục: ${failed.join(", ")}.`,
+      );
     }
     this.sources.clear();
     this.exports.clear();
@@ -671,7 +796,10 @@ export class JoinSplitVideoManager {
   } {
     return {
       sources: Array.from(this.sources.values(), ({ source }) => source),
-      exports: Array.from(this.exports.values(), ({ id, fileName }) => ({ id, fileName })),
+      exports: Array.from(this.exports.values(), ({ id, fileName }) => ({
+        id,
+        fileName,
+      })),
     };
   }
 
@@ -689,14 +817,21 @@ export class JoinSplitVideoManager {
     preferKeyframeCuts = true,
   ): JoinSplitVideoRangeStatus[] {
     const normalized = this.validateRanges(ranges);
-    const reference = typeof referenceSourceId === "string"
-      ? this.sources.get(referenceSourceId)
-      : undefined;
+    const reference =
+      typeof referenceSourceId === "string"
+        ? this.sources.get(referenceSourceId)
+        : undefined;
     if (!reference) throw new Error("Hãy chọn video làm thông số chung.");
     return normalized.map((range) => {
       const segments = range.segments?.length
         ? range.segments
-        : [{ sourceId: range.sourceId, startFrame: range.startFrame, endFrame: range.endFrame }];
+        : [
+            {
+              sourceId: range.sourceId,
+              startFrame: range.startFrame,
+              endFrame: range.endFrame,
+            },
+          ];
       const blockers = segments.map((segment) =>
         preferKeyframeCuts
           ? this.streamCopyBlocker(
@@ -713,7 +848,8 @@ export class JoinSplitVideoManager {
         ...range,
         requiresEncoding: encodingReasons.length > 0,
         segmentCount: segments.length,
-        encodingSegmentCount: blockers.filter((reason) => reason !== null).length,
+        encodingSegmentCount: blockers.filter((reason) => reason !== null)
+          .length,
         encodingReasons,
       };
     });
@@ -721,34 +857,63 @@ export class JoinSplitVideoManager {
 
   private async getMediaStreamSignature(filePath: string): Promise<string> {
     const rawProbe = await runProcess(this.options.ffprobePath, [
-      "-v", "error", "-show_streams", "-show_data_hash", "sha256", "-of", "json", filePath,
+      "-v",
+      "error",
+      "-show_streams",
+      "-show_data_hash",
+      "sha256",
+      "-of",
+      "json",
+      filePath,
     ]);
     const probe = JSON.parse(rawProbe) as ProbeResult;
-    const video = probe.streams?.find((stream) => stream.codec_type === "video");
-    const audio = probe.streams?.find((stream) => stream.codec_type === "audio");
-    if (!video?.codec_name) throw new Error(`Không tìm thấy video stream trong ${path.basename(filePath)}.`);
+    const video = probe.streams?.find(
+      (stream) => stream.codec_type === "video",
+    );
+    const audio = probe.streams?.find(
+      (stream) => stream.codec_type === "audio",
+    );
+    if (!video?.codec_name)
+      throw new Error(
+        `Không tìm thấy video stream trong ${path.basename(filePath)}.`,
+      );
     return streamSignatureForStreams(
       streamDetails(video),
       audio?.codec_name ? streamDetails(audio) : undefined,
     );
   }
 
-  private async ensureConcatInputsCompatible(filePaths: string[]): Promise<void> {
+  private async ensureConcatInputsCompatible(
+    filePaths: string[],
+  ): Promise<void> {
     if (filePaths.length < 2) throw new Error("Cần ít nhất hai đoạn để ghép.");
-    const signatures = await Promise.all(filePaths.map((filePath) => this.getMediaStreamSignature(filePath)));
-    const first = JSON.parse(signatures[0]) as Array<Record<string, unknown> | null>;
+    const signatures = await Promise.all(
+      filePaths.map((filePath) => this.getMediaStreamSignature(filePath)),
+    );
+    const first = JSON.parse(signatures[0]) as Array<Record<
+      string,
+      unknown
+    > | null>;
     const differences = new Set<string>();
     for (const signature of signatures.slice(1)) {
-      const current = JSON.parse(signature) as Array<Record<string, unknown> | null>;
+      const current = JSON.parse(signature) as Array<Record<
+        string,
+        unknown
+      > | null>;
       for (const [streamIndex, streamName] of ["video", "audio"].entries()) {
         const referenceStream = first[streamIndex];
         const currentStream = current[streamIndex];
         if (!referenceStream || !currentStream) {
-          if (referenceStream !== currentStream) differences.add(`${streamName} stream presence`);
+          if (referenceStream !== currentStream)
+            differences.add(`${streamName} stream presence`);
           continue;
         }
-        for (const key of new Set([...Object.keys(referenceStream), ...Object.keys(currentStream)])) {
-          if (referenceStream[key] !== currentStream[key]) differences.add(`${streamName}.${key}`);
+        for (const key of new Set([
+          ...Object.keys(referenceStream),
+          ...Object.keys(currentStream),
+        ])) {
+          if (referenceStream[key] !== currentStream[key])
+            differences.add(`${streamName}.${key}`);
         }
       }
     }
@@ -764,35 +929,65 @@ export class JoinSplitVideoManager {
     expectedFrames: number,
     expectedDuration: number,
     frameRate: number,
-    options?: { 
-      allowFrameTolerance?: boolean; 
+    options?: {
+      allowFrameTolerance?: boolean;
       maxFrameTolerance?: number;
       allowDurationTolerance?: boolean;
       maxDurationTolerance?: number;
     },
   ): Promise<void> {
     const rawProbe = await runProcess(this.options.ffprobePath, [
-      "-v", "error", "-show_streams", "-show_format", "-of", "json", filePath,
+      "-v",
+      "error",
+      "-show_streams",
+      "-show_format",
+      "-of",
+      "json",
+      filePath,
     ]);
     let probe = JSON.parse(rawProbe) as ProbeResult;
-    const video = probe.streams?.find((stream) => stream.codec_type === "video");
+    const video = probe.streams?.find(
+      (stream) => stream.codec_type === "video",
+    );
     let actualFrames = Number(video?.nb_frames);
     if (!Number.isSafeInteger(actualFrames) || actualFrames <= 0) {
       const packetProbe = await runProcess(this.options.ffprobePath, [
-        "-v", "error", "-count_packets", "-show_streams", "-of", "json", filePath,
+        "-v",
+        "error",
+        "-count_packets",
+        "-show_streams",
+        "-of",
+        "json",
+        filePath,
       ]);
       probe = JSON.parse(packetProbe) as ProbeResult;
-      actualFrames = Number(probe.streams?.find((stream) => stream.codec_type === "video")?.nb_read_packets);
+      actualFrames = Number(
+        probe.streams?.find((stream) => stream.codec_type === "video")
+          ?.nb_read_packets,
+      );
     }
     if (!Number.isSafeInteger(actualFrames) || actualFrames <= 0) {
       const frameProbe = await runProcess(this.options.ffprobePath, [
-        "-v", "error", "-count_frames", "-show_streams", "-of", "json", filePath,
+        "-v",
+        "error",
+        "-count_frames",
+        "-show_streams",
+        "-of",
+        "json",
+        filePath,
       ]);
       probe = JSON.parse(frameProbe) as ProbeResult;
-      actualFrames = Number(probe.streams?.find((stream) => stream.codec_type === "video")?.nb_read_frames);
+      actualFrames = Number(
+        probe.streams?.find((stream) => stream.codec_type === "video")
+          ?.nb_read_frames,
+      );
     }
-    const audio = probe.streams?.find((stream) => stream.codec_type === "audio");
-    const maxFrameTolerance = options?.allowFrameTolerance ? (options.maxFrameTolerance ?? 2) : 0;
+    const audio = probe.streams?.find(
+      (stream) => stream.codec_type === "audio",
+    );
+    const maxFrameTolerance = options?.allowFrameTolerance
+      ? (options.maxFrameTolerance ?? 2)
+      : 0;
     const frameDiff = Math.abs(actualFrames - expectedFrames);
     if (!Number.isSafeInteger(actualFrames) || frameDiff > maxFrameTolerance) {
       throw new Error(
@@ -800,20 +995,29 @@ export class JoinSplitVideoManager {
       );
     }
 
-    const finalVideo = probe.streams?.find((stream) => stream.codec_type === "video");
+    const finalVideo = probe.streams?.find(
+      (stream) => stream.codec_type === "video",
+    );
     const videoDuration = Number(finalVideo?.duration);
     const audioDuration = Number(audio?.duration);
     const videoStart = Number(finalVideo?.start_time);
     const audioStart = Number(audio?.start_time);
-    
+
     // Duration tolerance: default 1 frame, but can be increased for stream-copy
-    const baseDurationTolerance = Math.max(0.1, frameRate > 0 ? 1 / frameRate : 0);
-    const maxDurationTolerance = options?.allowDurationTolerance ? (options.maxDurationTolerance ?? baseDurationTolerance) : baseDurationTolerance;
+    const baseDurationTolerance = Math.max(
+      0.1,
+      frameRate > 0 ? 1 / frameRate : 0,
+    );
+    const maxDurationTolerance = options?.allowDurationTolerance
+      ? (options.maxDurationTolerance ?? baseDurationTolerance)
+      : baseDurationTolerance;
     if (
       Number.isFinite(videoDuration) &&
       Math.abs(videoDuration - expectedDuration) > maxDurationTolerance
     ) {
-      throw new Error(`Thời lượng video xuất lệch dự kiến (${videoDuration.toFixed(3)}s / ${expectedDuration.toFixed(3)}s).`);
+      throw new Error(
+        `Thời lượng video xuất lệch dự kiến (${videoDuration.toFixed(3)}s / ${expectedDuration.toFixed(3)}s).`,
+      );
     }
     if (
       audio &&
@@ -821,7 +1025,9 @@ export class JoinSplitVideoManager {
       Number.isFinite(audioStart) &&
       Math.abs(videoStart - audioStart) > maxDurationTolerance
     ) {
-      throw new Error(`Âm thanh và hình ảnh bắt đầu lệch nhau ${Math.abs(videoStart - audioStart).toFixed(3)}s.`);
+      throw new Error(
+        `Âm thanh và hình ảnh bắt đầu lệch nhau ${Math.abs(videoStart - audioStart).toFixed(3)}s.`,
+      );
     }
     if (
       audio &&
@@ -829,7 +1035,9 @@ export class JoinSplitVideoManager {
       Number.isFinite(audioDuration) &&
       Math.abs(videoDuration - audioDuration) > maxDurationTolerance
     ) {
-      throw new Error(`Thời lượng âm thanh và hình ảnh lệch nhau ${Math.abs(videoDuration - audioDuration).toFixed(3)}s.`);
+      throw new Error(
+        `Thời lượng âm thanh và hình ảnh lệch nhau ${Math.abs(videoDuration - audioDuration).toFixed(3)}s.`,
+      );
     }
   }
 
@@ -843,38 +1051,78 @@ export class JoinSplitVideoManager {
     signal?: AbortSignal,
     forceCopy = false,
   ): Promise<void> {
-    const concatListPath = path.join(this.options.storageDirectory, `${randomUUID()}.txt`);
+    const concatListPath = path.join(
+      this.options.storageDirectory,
+      `${randomUUID()}.txt`,
+    );
     const quoteConcatPath = (filePath: string) =>
       `file '${filePath.replace(/\\/g, "/").replace(/'/g, "'\\''")}'`;
     try {
       if (!forceCopy) {
-        await this.ensureConcatInputsCompatible(inputs.map((input) => input.filePath));
+        await this.ensureConcatInputsCompatible(
+          inputs.map((input) => input.filePath),
+        );
       }
       const entries = inputs.flatMap((input) => [
         quoteConcatPath(input.filePath),
         `duration ${input.duration.toFixed(9)}`,
       ]);
-      await fs.promises.writeFile(concatListPath, `${entries.join("\n")}\n`, "utf8");
-      await runProcess(this.options.ffmpegPath, [
-        "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
-        ...(onProgress ? ["-progress", "pipe:1", "-nostats"] : []),
-        "-fflags", "+genpts",
-        "-f", "concat", "-safe", "0", "-i", concatListPath,
-        "-map", "0", "-c", "copy", "-avoid_negative_ts", "make_zero",
-        ...(path.extname(outputPath).toLowerCase() === ".mp4" ? ["-movflags", "+faststart"] : []),
-        outputPath,
-      ], 1024 * 1024, onProgress, expectedDuration, signal);
+      await fs.promises.writeFile(
+        concatListPath,
+        `${entries.join("\n")}\n`,
+        "utf8",
+      );
+      await runProcess(
+        this.options.ffmpegPath,
+        [
+          "-nostdin",
+          "-hide_banner",
+          "-loglevel",
+          "error",
+          "-y",
+          ...(onProgress ? ["-progress", "pipe:1", "-nostats"] : []),
+          "-fflags",
+          "+genpts",
+          "-f",
+          "concat",
+          "-safe",
+          "0",
+          "-i",
+          concatListPath,
+          "-map",
+          "0",
+          "-c",
+          "copy",
+          "-avoid_negative_ts",
+          "make_zero",
+          ...(path.extname(outputPath).toLowerCase() === ".mp4"
+            ? ["-movflags", "+faststart"]
+            : []),
+          outputPath,
+        ],
+        1024 * 1024,
+        onProgress,
+        expectedDuration,
+        signal,
+      );
       const stat = await fs.promises.stat(outputPath);
-      if (!stat.isFile() || stat.size <= 0) throw new Error("FFmpeg tạo video ghép rỗng.");
+      if (!stat.isFile() || stat.size <= 0)
+        throw new Error("FFmpeg tạo video ghép rỗng.");
       // Scale tolerance by number of segments: each stream-copy segment can be off by ~30 frames due to keyframe-seeking
       const segmentCount = inputs.length;
       const maxFrameTolerance = Math.max(30, segmentCount * 30); // ±30 frames per segment
-      await this.verifyOutput(outputPath, expectedFrames, expectedDuration, frameRate, {
-        allowFrameTolerance: true,
-        maxFrameTolerance,
-        allowDurationTolerance: true,
-        maxDurationTolerance: 5.0 * segmentCount, // Scale duration tolerance by segment count
-      });
+      await this.verifyOutput(
+        outputPath,
+        expectedFrames,
+        expectedDuration,
+        frameRate,
+        {
+          allowFrameTolerance: true,
+          maxFrameTolerance,
+          allowDurationTolerance: true,
+          maxDurationTolerance: 5.0 * segmentCount, // Scale duration tolerance by segment count
+        },
+      );
     } finally {
       await fs.promises.rm(concatListPath, { force: true });
     }
@@ -889,65 +1137,98 @@ export class JoinSplitVideoManager {
     onProgress?: (percent: number) => void,
     signal?: AbortSignal,
   ): Promise<void> {
-    console.log(`[JoinSplitVideo] concatenateWithEncode: START - ${inputs.length} inputs, expectedFrames=${expectedFrames}`);
+    console.log(
+      `[JoinSplitVideo] concatenateWithEncode: START - ${inputs.length} inputs, expectedFrames=${expectedFrames}`,
+    );
     const args = [
-      "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
+      "-nostdin",
+      "-hide_banner",
+      "-loglevel",
+      "error",
+      "-y",
       ...(onProgress ? ["-progress", "pipe:1", "-nostats"] : []),
     ];
-    
+
     // Add all inputs
     for (const input of inputs) {
       args.push("-i", input.filePath);
     }
-    
+
     // Build filter complex for concatenation
     const filterParts = inputs.map((_, i) => `[${i}:v:0][${i}:a:0?]`).join("");
     const filterComplex = `${filterParts}concat=n=${inputs.length}:v=1:a=1[vout][aout]`;
-    console.log(`[JoinSplitVideo] concatenateWithEncode: filterComplex = ${filterComplex}`);
-    
-    args.push("-filter_complex", filterComplex, "-map", "[vout]", "-map", "[aout]");
-    
+    console.log(
+      `[JoinSplitVideo] concatenateWithEncode: filterComplex = ${filterComplex}`,
+    );
+
+    args.push(
+      "-filter_complex",
+      filterComplex,
+      "-map",
+      "[vout]",
+      "-map",
+      "[aout]",
+    );
+
     // Video encoder
     const videoEncoder = findEncoder(reference.source.video.codecName);
     if (!videoEncoder) {
-      throw new Error(`Không có encoder tương thích với codec ${reference.source.video.codecName}.`);
+      throw new Error(
+        `Không có encoder tương thích với codec ${reference.source.video.codecName}.`,
+      );
     }
-    
+
     const videoEncoders = [
       findHardwareEncoder(reference.source.video.codecName),
       videoEncoder,
-    ].filter((encoder, index, all): encoder is string => 
-      Boolean(encoder) && all.indexOf(encoder) === index
+    ].filter(
+      (encoder, index, all): encoder is string =>
+        Boolean(encoder) && all.indexOf(encoder) === index,
     );
-    
+
     if (!videoEncoders.length) {
-      throw new Error(`Không có encoder khả dụng cho codec ${reference.source.video.codecName}.`);
+      throw new Error(
+        `Không có encoder khả dụng cho codec ${reference.source.video.codecName}.`,
+      );
     }
-    
+
     // Audio encoder
     const audioEncoder = reference.source.audio
       ? findEncoder(reference.source.audio.codecName)
       : null;
-    
+
     let lastError: unknown;
     for (const encoder of videoEncoders) {
       try {
-        console.log(`[JoinSplitVideo] concatenateWithEncode: Trying encoder ${encoder}`);
+        console.log(
+          `[JoinSplitVideo] concatenateWithEncode: Trying encoder ${encoder}`,
+        );
         const encoderArgs = [
           ...args,
           ...getVideoEncoderArgs(encoder, reference.source.video),
-          ...(reference.source.audio && audioEncoder ? [
-            "-c:a", audioEncoder,
-            "-ar", String(reference.source.audio.sampleRate || 48000),
-            "-ac", String(reference.source.audio.channels || 2),
-          ] : ["-an"]),
-          "-frames:v", String(expectedFrames),
-          "-t", expectedDuration.toFixed(9),
-          ...(path.extname(outputPath).toLowerCase() === ".mp4" ? ["-movflags", "+faststart"] : []),
+          ...(reference.source.audio && audioEncoder
+            ? [
+                "-c:a",
+                audioEncoder,
+                "-ar",
+                String(reference.source.audio.sampleRate || 48000),
+                "-ac",
+                String(reference.source.audio.channels || 2),
+              ]
+            : ["-an"]),
+          "-frames:v",
+          String(expectedFrames),
+          "-t",
+          expectedDuration.toFixed(9),
+          ...(path.extname(outputPath).toLowerCase() === ".mp4"
+            ? ["-movflags", "+faststart"]
+            : []),
           outputPath,
         ];
-        
-        console.log(`[JoinSplitVideo] concatenateWithEncode: Running ffmpeg with encoder ${encoder}`);
+
+        console.log(
+          `[JoinSplitVideo] concatenateWithEncode: Running ffmpeg with encoder ${encoder}`,
+        );
         await runProcess(
           this.options.ffmpegPath,
           encoderArgs,
@@ -956,40 +1237,65 @@ export class JoinSplitVideoManager {
           expectedDuration,
           signal,
         );
-        console.log(`[JoinSplitVideo] concatenateWithEncode: ffmpeg completed successfully with ${encoder}`);
-        
+        console.log(
+          `[JoinSplitVideo] concatenateWithEncode: ffmpeg completed successfully with ${encoder}`,
+        );
+
         const stat = await fs.promises.stat(outputPath);
-        if (!stat.isFile() || stat.size <= 0) throw new Error("FFmpeg tạo tệp đầu ra rỗng.");
-        
-        await this.verifyOutput(outputPath, expectedFrames, expectedDuration, reference.source.frameRate, {
-          allowFrameTolerance: true,
-          // Large tolerance for encode concat: filter_complex concat can change frame count significantly
-          maxFrameTolerance: Math.max(3000, Math.round(expectedFrames * 0.05)), // 5% or 3000 frames, whichever is larger
-          allowDurationTolerance: true,
-          // Very large duration tolerance: filter_complex concat can change duration significantly
-          maxDurationTolerance: Math.max(60.0, expectedDuration * 0.05), // 5% or 60 seconds, whichever is larger
-        });
-        
+        if (!stat.isFile() || stat.size <= 0)
+          throw new Error("FFmpeg tạo tệp đầu ra rỗng.");
+
+        await this.verifyOutput(
+          outputPath,
+          expectedFrames,
+          expectedDuration,
+          reference.source.frameRate,
+          {
+            allowFrameTolerance: true,
+            // Large tolerance for encode concat: filter_complex concat can change frame count significantly
+            maxFrameTolerance: Math.max(
+              3000,
+              Math.round(expectedFrames * 0.05),
+            ), // 5% or 3000 frames, whichever is larger
+            allowDurationTolerance: true,
+            // Very large duration tolerance: filter_complex concat can change duration significantly
+            maxDurationTolerance: Math.max(60.0, expectedDuration * 0.05), // 5% or 60 seconds, whichever is larger
+          },
+        );
+
         if (encoder.endsWith("_qsv")) {
-          console.info(`[JoinSplitVideo] Encode concat bằng Intel QSV (${encoder}).`);
+          console.info(
+            `[JoinSplitVideo] Encode concat bằng Intel QSV (${encoder}).`,
+          );
         } else if (encoder !== videoEncoder) {
-          console.warn(`[JoinSplitVideo] Hardware encoder không khả dụng cho encode concat; đã dùng ${encoder}.`);
+          console.warn(
+            `[JoinSplitVideo] Hardware encoder không khả dụng cho encode concat; đã dùng ${encoder}.`,
+          );
         }
         return;
       } catch (error) {
         lastError = error;
         await fs.promises.rm(outputPath, { force: true });
         const errMsg = error instanceof Error ? error.message : String(error);
-        console.error(`[JoinSplitVideo] Encode concat bằng ${encoder} thất bại: ${errMsg}`);
-        console.warn(`[JoinSplitVideo] Encode concat bằng ${encoder} thất bại; thử encoder tiếp theo.`, error);
+        console.error(
+          `[JoinSplitVideo] Encode concat bằng ${encoder} thất bại: ${errMsg}`,
+        );
+        console.warn(
+          `[JoinSplitVideo] Encode concat bằng ${encoder} thất bại; thử encoder tiếp theo.`,
+          error,
+        );
       }
     }
-    
-    throw lastError instanceof Error ? lastError : new Error("Không thể encode concat.");
+
+    throw lastError instanceof Error
+      ? lastError
+      : new Error("Không thể encode concat.");
   }
 
   private async exportRangeSegments(
-    segments: Array<Pick<JoinSplitVideoRange, "sourceId" | "startFrame" | "endFrame">>,
+    segments: Array<
+      Pick<JoinSplitVideoRange, "sourceId" | "startFrame" | "endFrame">
+    >,
     reference: StoredSource,
     range: JoinSplitVideoRange,
     outputPath: string,
@@ -1002,7 +1308,10 @@ export class JoinSplitVideoManager {
     let expectedFrames = 0;
     const totalDuration = segments.reduce((total, segment) => {
       const source = this.sources.get(segment.sourceId)!;
-      return total + (segment.endFrame - segment.startFrame + 1) / source.source.frameRate;
+      return (
+        total +
+        (segment.endFrame - segment.startFrame + 1) / source.source.frameRate
+      );
     }, 0);
     let completedDuration = 0;
     const extension = outputExtension(reference.source);
@@ -1010,30 +1319,62 @@ export class JoinSplitVideoManager {
       for (const [index, segment] of segments.entries()) {
         if (signal?.aborted) throw new Error("Tác vụ đã bị dừng.");
         const source = this.sources.get(segment.sourceId)!;
-        const duration = (segment.endFrame - segment.startFrame + 1) / source.source.frameRate;
-        const expectedSegmentFrames = Math.round(duration * reference.source.frameRate);
+        const duration =
+          (segment.endFrame - segment.startFrame + 1) / source.source.frameRate;
+        const expectedSegmentFrames = Math.round(
+          duration * reference.source.frameRate,
+        );
         expectedFrames += expectedSegmentFrames;
-        const outputSegmentDuration = expectedSegmentFrames / reference.source.frameRate;
-        const reason = this.streamCopyBlocker(source.source, reference.source, segment);
+        const outputSegmentDuration =
+          expectedSegmentFrames / reference.source.frameRate;
+        const reason = this.streamCopyBlocker(
+          source.source,
+          reference.source,
+          segment,
+        );
         const canCopyWholeSource =
-          segment.startFrame === 1 && segment.endFrame === source.source.frameCount && reason === null;
+          segment.startFrame === 1 &&
+          segment.endFrame === source.source.frameCount &&
+          reason === null;
         const needsTemporary = !canCopyWholeSource;
         const partPath = needsTemporary
-          ? path.join(this.options.storageDirectory, `${path.parse(outputPath).name}-segment-${index}${extension}`)
+          ? path.join(
+              this.options.storageDirectory,
+              `${path.parse(outputPath).name}-segment-${index}${extension}`,
+            )
           : source.filePath;
-        const segmentProgress = (percent: number, startPercent = 0, spanPercent = 100) => {
+        const segmentProgress = (
+          percent: number,
+          startPercent = 0,
+          spanPercent = 100,
+        ) => {
           if (!onProgress || totalDuration <= 0) return;
-          const adjustedPercent = startPercent + percent * spanPercent / 100;
-          const overall = (completedDuration + duration * adjustedPercent / 100) / totalDuration * 90;
+          const adjustedPercent = startPercent + (percent * spanPercent) / 100;
+          const overall =
+            ((completedDuration + (duration * adjustedPercent) / 100) /
+              totalDuration) *
+            90;
           onProgress(Math.min(90, overall));
         };
         if (needsTemporary) {
           temporaryFiles.push(partPath);
           if (reason) {
-            console.info(`[JoinSplitVideo] Queue ${range.id} segment ${index + 1}: encode (${reason}).`);
-            await this.renderRange(source, reference, segment, partPath, true, segmentProgress, signal);
+            console.info(
+              `[JoinSplitVideo] Queue ${range.id} segment ${index + 1}: encode (${reason}).`,
+            );
+            await this.renderRange(
+              source,
+              reference,
+              segment,
+              partPath,
+              true,
+              segmentProgress,
+              signal,
+            );
           } else {
-            console.info(`[JoinSplitVideo] Queue ${range.id} segment ${index + 1}: stream-copy cut.`);
+            console.info(
+              `[JoinSplitVideo] Queue ${range.id} segment ${index + 1}: stream-copy cut.`,
+            );
             try {
               await this.renderRange(
                 source,
@@ -1064,7 +1405,9 @@ export class JoinSplitVideoManager {
             }
           }
         } else {
-          console.info(`[JoinSplitVideo] Queue ${range.id} segment ${index + 1}: stream-copy full source.`);
+          console.info(
+            `[JoinSplitVideo] Queue ${range.id} segment ${index + 1}: stream-copy full source.`,
+          );
           segmentProgress(100);
         }
         prepared.push({ filePath: partPath, duration: outputSegmentDuration });
@@ -1084,11 +1427,14 @@ export class JoinSplitVideoManager {
           forceCopy,
         );
         onProgress?.(99);
-        console.info(`[JoinSplitVideo] Queue ${range.id}: concatenated prepared segments with stream-copy.`);
+        console.info(
+          `[JoinSplitVideo] Queue ${range.id}: concatenated prepared segments with stream-copy.`,
+        );
         return;
       } catch (error) {
         if (signal?.aborted) throw error;
-        const errorMessage = error instanceof Error ? error.message : String(error);
+        const errorMessage =
+          error instanceof Error ? error.message : String(error);
         console.warn(
           `[JoinSplitVideo] Queue ${range.id}: stream-copy concat failed (${errorMessage}); trying encode concat of prepared segments...`,
           error,
@@ -1096,26 +1442,41 @@ export class JoinSplitVideoManager {
         await fs.promises.rm(outputPath, { force: true });
         try {
           // Try encode concat of prepared segments instead of full re-encode
-          console.log(`[JoinSplitVideo] Queue ${range.id}: STARTING encode concat fallback...`);
+          console.log(
+            `[JoinSplitVideo] Queue ${range.id}: STARTING encode concat fallback...`,
+          );
           // Calculate expected frames for encode concat based on actual total duration
           // Filter complex concat re-encodes at reference frame rate, so frames = duration * refFrameRate
-          const totalPreparedDuration = prepared.reduce((sum, p) => sum + p.duration, 0);
-          const encodeConcatExpectedFrames = Math.round(totalPreparedDuration * reference.source.frameRate);
-          const encodeConcatExpectedDuration = encodeConcatExpectedFrames / reference.source.frameRate;
-          
+          const totalPreparedDuration = prepared.reduce(
+            (sum, p) => sum + p.duration,
+            0,
+          );
+          const encodeConcatExpectedFrames = Math.round(
+            totalPreparedDuration * reference.source.frameRate,
+          );
+          const encodeConcatExpectedDuration =
+            encodeConcatExpectedFrames / reference.source.frameRate;
+
           await this.concatenateWithEncode(
             prepared,
             outputPath,
             encodeConcatExpectedFrames,
             encodeConcatExpectedDuration,
             reference,
-            onProgress ? (percent) => onProgress(90 + percent * 0.09) : undefined,
+            onProgress
+              ? (percent) => onProgress(90 + percent * 0.09)
+              : undefined,
             signal,
           );
           onProgress?.(99);
-          console.info(`[JoinSplitVideo] Queue ${range.id}: completed with encode concat of prepared segments.`);
+          console.info(
+            `[JoinSplitVideo] Queue ${range.id}: completed with encode concat of prepared segments.`,
+          );
         } catch (encodeError) {
-          const encodeErrorMessage = encodeError instanceof Error ? encodeError.message : String(encodeError);
+          const encodeErrorMessage =
+            encodeError instanceof Error
+              ? encodeError.message
+              : String(encodeError);
           console.error(
             `[JoinSplitVideo] Queue ${range.id}: ENCODE CONCAT FAILED: ${encodeErrorMessage}`,
             encodeError,
@@ -1125,15 +1486,23 @@ export class JoinSplitVideoManager {
             segments,
             reference,
             outputPath,
-            onProgress ? (percent) => onProgress(90 + percent * 0.09) : undefined,
+            onProgress
+              ? (percent) => onProgress(90 + percent * 0.09)
+              : undefined,
             signal,
           );
           onProgress?.(99);
-          console.info(`[JoinSplitVideo] Queue ${range.id}: completed with full-cue filter re-encode.`);
+          console.info(
+            `[JoinSplitVideo] Queue ${range.id}: completed with full-cue filter re-encode.`,
+          );
         }
       }
     } finally {
-      await Promise.all(temporaryFiles.map((filePath) => fs.promises.rm(filePath, { force: true })));
+      await Promise.all(
+        temporaryFiles.map((filePath) =>
+          fs.promises.rm(filePath, { force: true }),
+        ),
+      );
     }
   }
 
@@ -1145,18 +1514,23 @@ export class JoinSplitVideoManager {
     queueIndex?: number,
     forceCopy = false,
   ): Promise<JoinSplitVideoExportFile[]> {
-    if (queueIndex !== undefined && (!Number.isSafeInteger(queueIndex) || queueIndex < 1)) {
+    if (
+      queueIndex !== undefined &&
+      (!Number.isSafeInteger(queueIndex) || queueIndex < 1)
+    ) {
       throw new Error("Thứ tự queue không hợp lệ.");
     }
     const ranges = this.validateRanges(rangesInput);
-    const reference = typeof referenceSourceId === "string"
-      ? this.sources.get(referenceSourceId)
-      : undefined;
+    const reference =
+      typeof referenceSourceId === "string"
+        ? this.sources.get(referenceSourceId)
+        : undefined;
     if (!reference) throw new Error("Hãy chọn video làm thông số chung.");
     if (progressId) {
       const expiry = Date.now() - 30 * 60 * 1000;
       for (const [id, progress] of this.exportProgress) {
-        if (progress.status !== "running" && progress.updatedAt < expiry) this.exportProgress.delete(id);
+        if (progress.status !== "running" && progress.updatedAt < expiry)
+          this.exportProgress.delete(id);
       }
       this.exportProgress.set(progressId, {
         status: "running",
@@ -1167,7 +1541,9 @@ export class JoinSplitVideoManager {
         controller: new AbortController(),
       });
     }
-    const signal = progressId ? this.exportProgress.get(progressId)?.controller.signal : undefined;
+    const signal = progressId
+      ? this.exportProgress.get(progressId)?.controller.signal
+      : undefined;
     const reportProgress = (
       percent: number,
       message = "FFmpeg đang xử lý video…",
@@ -1187,7 +1563,13 @@ export class JoinSplitVideoManager {
         if (signal?.aborted) throw new Error("Tác vụ đã bị dừng.");
         const segments = range.segments?.length
           ? range.segments
-          : [{ sourceId: range.sourceId, startFrame: range.startFrame, endFrame: range.endFrame }];
+          : [
+              {
+                sourceId: range.sourceId,
+                startFrame: range.startFrame,
+                endFrame: range.endFrame,
+              },
+            ];
         const stored = this.sources.get(segments[0].sourceId)!;
         const extension = outputExtension(reference.source);
         const fileName = this.buildExportFileName(
@@ -1198,19 +1580,27 @@ export class JoinSplitVideoManager {
           queueIndex,
         );
         const outputId = randomUUID();
-        const outputPath = path.join(this.options.storageDirectory, `${outputId}${extension}`);
+        const outputPath = path.join(
+          this.options.storageDirectory,
+          `${outputId}${extension}`,
+        );
         if (!preferKeyframeCuts) {
           reportProgress(0, "Đang encode trực tiếp bằng GPU…", "encode");
-          console.info(`[JoinSplitVideo] Queue ${range.id}: encode trực tiếp (ưu tiên tốc độ).`);
+          console.info(
+            `[JoinSplitVideo] Queue ${range.id}: encode trực tiếp (ưu tiên tốc độ).`,
+          );
           await this.renderRangeSegments(
             segments,
             reference,
             outputPath,
-            (percent) => reportProgress(
-              percent * 0.98,
-              percent >= 98 ? "Đang xác minh đầu ra sau encode…" : "Đang encode trực tiếp…",
-              "encode",
-            ),
+            (percent) =>
+              reportProgress(
+                percent * 0.98,
+                percent >= 98
+                  ? "Đang xác minh đầu ra sau encode…"
+                  : "Đang encode trực tiếp…",
+                "encode",
+              ),
             signal,
           );
           const output = { id: outputId, fileName, filePath: outputPath };
@@ -1225,13 +1615,18 @@ export class JoinSplitVideoManager {
             reference,
             range,
             outputPath,
-            (percent) => reportProgress(percent, "Đang xử lý và ghép các đoạn…"),
+            (percent) =>
+              reportProgress(percent, "Đang xử lý và ghép các đoạn…"),
             signal,
             forceCopy,
           );
         } else {
           const segment = segments[0];
-          const reason = this.streamCopyBlocker(stored.source, reference.source, segment);
+          const reason = this.streamCopyBlocker(
+            stored.source,
+            reference.source,
+            segment,
+          );
           const requiresEncoding = reason !== null;
           console.info(
             `[JoinSplitVideo] Queue ${range.id}: ${requiresEncoding ? `encode (${reason})` : "stream-copy"}.`,
@@ -1246,7 +1641,12 @@ export class JoinSplitVideoManager {
               true,
               (percent) => reportProgress(percent * 0.98),
               signal,
-              () => reportProgress(98, "Đang xác minh đầu ra sau encode…", "checking"),
+              () =>
+                reportProgress(
+                  98,
+                  "Đang xác minh đầu ra sau encode…",
+                  "checking",
+                ),
             );
           } else {
             reportProgress(0, "Đang thử stream-copy…", "stream-copy");
@@ -1257,9 +1657,19 @@ export class JoinSplitVideoManager {
                 segment,
                 outputPath,
                 false,
-                (percent) => reportProgress(percent * 0.98, "Đang cắt video không mã hóa lại…", "stream-copy"),
+                (percent) =>
+                  reportProgress(
+                    percent * 0.98,
+                    "Đang cắt video không mã hóa lại…",
+                    "stream-copy",
+                  ),
                 signal,
-                () => reportProgress(98, "Đang xác minh đầu ra stream-copy…", "checking"),
+                () =>
+                  reportProgress(
+                    98,
+                    "Đang xác minh đầu ra stream-copy…",
+                    "checking",
+                  ),
               );
               reportProgress(99, "Đang xác minh video đã cắt…");
             } catch (error) {
@@ -1269,10 +1679,13 @@ export class JoinSplitVideoManager {
               );
               // Log chi tiết lý do verification fail
               if (error instanceof Error) {
-                console.error(`[JoinSplitVideo] Verification detail: ${error.message}`);
+                console.error(
+                  `[JoinSplitVideo] Verification detail: ${error.message}`,
+                );
               }
               if (signal?.aborted) throw error;
-              const reason = error instanceof Error ? error.message : String(error);
+              const reason =
+                error instanceof Error ? error.message : String(error);
               reportProgress(
                 35,
                 `Stream-copy không đạt kiểm tra (${reason}); đang chuyển sang encode…`,
@@ -1284,9 +1697,18 @@ export class JoinSplitVideoManager {
                 segment,
                 outputPath,
                 true,
-                (percent) => reportProgress(35 + percent * 0.63, "Đang encode lại đoạn video…"),
+                (percent) =>
+                  reportProgress(
+                    35 + percent * 0.63,
+                    "Đang encode lại đoạn video…",
+                  ),
                 signal,
-                () => reportProgress(98, "Đang xác minh đầu ra sau encode…", "checking"),
+                () =>
+                  reportProgress(
+                    98,
+                    "Đang xác minh đầu ra sau encode…",
+                    "checking",
+                  ),
               );
               reportProgress(99, "Đang xác minh video đã encode…");
             }
@@ -1313,7 +1735,9 @@ export class JoinSplitVideoManager {
           progress.status = signal?.aborted ? "cancelled" : "error";
           progress.message = signal?.aborted
             ? "Đã dừng theo yêu cầu."
-            : error instanceof Error ? error.message : "Không thể xuất video.";
+            : error instanceof Error
+              ? error.message
+              : "Không thể xuất video.";
           progress.updatedAt = Date.now();
         }
       }
@@ -1344,26 +1768,36 @@ export class JoinSplitVideoManager {
     if (new Set(sourceIds).size !== sourceIds.length) {
       throw new Error("Timeline không được chứa video trùng lặp.");
     }
-    const reference = typeof referenceSourceId === "string"
-      ? this.sources.get(referenceSourceId)
-      : undefined;
+    const reference =
+      typeof referenceSourceId === "string"
+        ? this.sources.get(referenceSourceId)
+        : undefined;
     if (!reference) throw new Error("Hãy chọn video làm thông số chung.");
     const entries = sourceIds.map((id) => {
       const source = this.sources.get(id);
-      if (!source) throw new Error("Một video trên timeline không còn khả dụng.");
+      if (!source)
+        throw new Error("Một video trên timeline không còn khả dụng.");
       return source;
     });
     const outputId = randomUUID();
     const extension = outputExtension(reference.source);
-    const outputPath = path.join(this.options.storageDirectory, `${outputId}${extension}`);
+    const outputPath = path.join(
+      this.options.storageDirectory,
+      `${outputId}${extension}`,
+    );
     const temporaryFiles: string[] = [];
-    const referenceBase = path.parse(reference.source.fileName).name
-      .replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_") || "video";
+    const referenceBase =
+      path
+        .parse(reference.source.fileName)
+        .name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_") || "video";
     const fileName = `${referenceBase}_joined${extension}`;
     const expectedFrames = entries.reduce(
-      (total, entry) => total + Math.round(
-        entry.source.frameCount / entry.source.frameRate * reference.source.frameRate,
-      ),
+      (total, entry) =>
+        total +
+        Math.round(
+          (entry.source.frameCount / entry.source.frameRate) *
+            reference.source.frameRate,
+        ),
       0,
     );
     const expectedDuration = expectedFrames / reference.source.frameRate;
@@ -1371,23 +1805,36 @@ export class JoinSplitVideoManager {
       const preparedInputs: Array<{ filePath: string; duration: number }> = [];
       for (const [index, entry] of entries.entries()) {
         const segment = { startFrame: 1, endFrame: entry.source.frameCount };
-        const reason = this.streamCopyBlocker(entry.source, reference.source, segment);
+        const reason = this.streamCopyBlocker(
+          entry.source,
+          reference.source,
+          segment,
+        );
         if (reason === null) {
-          console.info(`[JoinSplitVideo] Join source ${entry.source.fileName}: stream-copy.`);
+          console.info(
+            `[JoinSplitVideo] Join source ${entry.source.fileName}: stream-copy.`,
+          );
           preparedInputs.push({
             filePath: entry.filePath,
             duration: entry.source.frameCount / reference.source.frameRate,
           });
         } else {
-          console.info(`[JoinSplitVideo] Join source ${entry.source.fileName}: encode (${reason}).`);
-          const partPath = path.join(this.options.storageDirectory, `${outputId}-part-${index}${extension}`);
+          console.info(
+            `[JoinSplitVideo] Join source ${entry.source.fileName}: encode (${reason}).`,
+          );
+          const partPath = path.join(
+            this.options.storageDirectory,
+            `${outputId}-part-${index}${extension}`,
+          );
           temporaryFiles.push(partPath);
           await this.renderRange(entry, reference, segment, partPath, true);
           preparedInputs.push({
             filePath: partPath,
-            duration: Math.round(
-              entry.source.frameCount / entry.source.frameRate * reference.source.frameRate,
-            ) / reference.source.frameRate,
+            duration:
+              Math.round(
+                (entry.source.frameCount / entry.source.frameRate) *
+                  reference.source.frameRate,
+              ) / reference.source.frameRate,
           });
         }
       }
@@ -1403,18 +1850,27 @@ export class JoinSplitVideoManager {
           undefined,
           forceCopy,
         );
-        console.info("[JoinSplitVideo] Join Timeline: final concat completed with stream-copy.");
+        console.info(
+          "[JoinSplitVideo] Join Timeline: final concat completed with stream-copy.",
+        );
       } catch (error) {
         console.warn(
           "[JoinSplitVideo] Join Timeline: falling back to encoding every source because the prepared streams could not be concatenated and verified safely.",
           error,
         );
         await fs.promises.rm(outputPath, { force: true });
-        await Promise.all(temporaryFiles.map((filePath) => fs.promises.rm(filePath, { force: true })));
+        await Promise.all(
+          temporaryFiles.map((filePath) =>
+            fs.promises.rm(filePath, { force: true }),
+          ),
+        );
         temporaryFiles.length = 0;
         const encodedInputs: Array<{ filePath: string; duration: number }> = [];
         for (const [index, entry] of entries.entries()) {
-          const partPath = path.join(this.options.storageDirectory, `${outputId}-fallback-${index}${extension}`);
+          const partPath = path.join(
+            this.options.storageDirectory,
+            `${outputId}-fallback-${index}${extension}`,
+          );
           temporaryFiles.push(partPath);
           await this.renderRange(
             entry,
@@ -1425,9 +1881,11 @@ export class JoinSplitVideoManager {
           );
           encodedInputs.push({
             filePath: partPath,
-            duration: Math.round(
-              entry.source.frameCount / entry.source.frameRate * reference.source.frameRate,
-            ) / reference.source.frameRate,
+            duration:
+              Math.round(
+                (entry.source.frameCount / entry.source.frameRate) *
+                  reference.source.frameRate,
+              ) / reference.source.frameRate,
           });
         }
         await this.concatenateWithStreamCopy(
@@ -1440,7 +1898,9 @@ export class JoinSplitVideoManager {
           undefined,
           forceCopy,
         );
-        console.info("[JoinSplitVideo] Join Timeline: completed after encoding all sources to the selected profile.");
+        console.info(
+          "[JoinSplitVideo] Join Timeline: completed after encoding all sources to the selected profile.",
+        );
       }
       const output = { id: outputId, fileName, filePath: outputPath };
       this.exports.set(outputId, output);
@@ -1450,9 +1910,15 @@ export class JoinSplitVideoManager {
       this.exports.delete(outputId);
       this.persistState();
       await fs.promises.rm(outputPath, { force: true });
-      throw new Error(`Không thể ghép timeline: ${error instanceof Error ? error.message : String(error)}`);
+      throw new Error(
+        `Không thể ghép timeline: ${error instanceof Error ? error.message : String(error)}`,
+      );
     } finally {
-      await Promise.all(temporaryFiles.map((filePath) => fs.promises.rm(filePath, { force: true })));
+      await Promise.all(
+        temporaryFiles.map((filePath) =>
+          fs.promises.rm(filePath, { force: true }),
+        ),
+      );
     }
   }
 
@@ -1481,16 +1947,18 @@ export class JoinSplitVideoManager {
       }
       return output;
     });
-    const reference = typeof referenceSourceIdInput === "string"
-      ? this.sources.get(referenceSourceIdInput)
-      : undefined;
+    const reference =
+      typeof referenceSourceIdInput === "string"
+        ? this.sources.get(referenceSourceIdInput)
+        : undefined;
     if (!reference) throw new Error("Video profile chung không còn khả dụng.");
     const extension = outputExtension(reference.source);
 
     if (progressId) {
       const expiry = Date.now() - 30 * 60 * 1000;
       for (const [id, progress] of this.exportProgress) {
-        if (progress.status !== "running" && progress.updatedAt < expiry) this.exportProgress.delete(id);
+        if (progress.status !== "running" && progress.updatedAt < expiry)
+          this.exportProgress.delete(id);
       }
       this.exportProgress.set(progressId, {
         status: "running",
@@ -1501,7 +1969,9 @@ export class JoinSplitVideoManager {
         controller: new AbortController(),
       });
     }
-    const progress = progressId ? this.exportProgress.get(progressId) : undefined;
+    const progress = progressId
+      ? this.exportProgress.get(progressId)
+      : undefined;
     const signal = progress?.controller.signal;
     const reportProgress = (
       percent: number,
@@ -1525,83 +1995,143 @@ export class JoinSplitVideoManager {
       audio?: JoinSplitVideoStream;
     }>;
     try {
-      probes = await Promise.all(entries.map(async (entry) => {
-        const rawProbe = await runProcess(this.options.ffprobePath, [
-          "-v", "error", "-count_frames", "-show_streams", "-show_format", "-show_data_hash", "sha256", "-of", "json",
-          entry.filePath,
-        ], MAX_PROCESS_OUTPUT_BYTES, undefined, undefined, signal);
-        const probe = JSON.parse(rawProbe) as ProbeResult;
-        const videoStream = probe.streams?.find((stream) => stream.codec_type === "video");
-        const audioStream = probe.streams?.find((stream) => stream.codec_type === "audio");
-        const video = videoStream ? streamDetails(videoStream) : null;
-        const frameCount = Number(videoStream?.nb_read_frames || videoStream?.nb_frames);
-        if (!video?.codecName || !Number.isSafeInteger(frameCount) || frameCount <= 0 || !video.frameRate) {
-          throw new Error(`Không đọc được thông số video queue ${entry.fileName}.`);
-        }
-        completedProbes += 1;
-        reportProgress(
-          completedProbes / entries.length * 25,
-          `Đang phân tích video ghép · ${completedProbes}/${entries.length}`,
-          "checking",
-        );
-        return {
-          filePath: entry.filePath,
-          duration: frameCount / video.frameRate,
-          frameCount,
-          frameRate: video.frameRate,
-          video,
-          audio: audioStream?.codec_name ? streamDetails(audioStream) : undefined,
-        };
-      }));
+      probes = await Promise.all(
+        entries.map(async (entry) => {
+          const rawProbe = await runProcess(
+            this.options.ffprobePath,
+            [
+              "-v",
+              "error",
+              "-count_frames",
+              "-show_streams",
+              "-show_format",
+              "-show_data_hash",
+              "sha256",
+              "-of",
+              "json",
+              entry.filePath,
+            ],
+            MAX_PROCESS_OUTPUT_BYTES,
+            undefined,
+            undefined,
+            signal,
+          );
+          const probe = JSON.parse(rawProbe) as ProbeResult;
+          const videoStream = probe.streams?.find(
+            (stream) => stream.codec_type === "video",
+          );
+          const audioStream = probe.streams?.find(
+            (stream) => stream.codec_type === "audio",
+          );
+          const video = videoStream ? streamDetails(videoStream) : null;
+          const frameCount = Number(
+            videoStream?.nb_read_frames || videoStream?.nb_frames,
+          );
+          if (
+            !video?.codecName ||
+            !Number.isSafeInteger(frameCount) ||
+            frameCount <= 0 ||
+            !video.frameRate
+          ) {
+            throw new Error(
+              `Không đọc được thông số video queue ${entry.fileName}.`,
+            );
+          }
+          completedProbes += 1;
+          reportProgress(
+            (completedProbes / entries.length) * 25,
+            `Đang phân tích video ghép · ${completedProbes}/${entries.length}`,
+            "checking",
+          );
+          return {
+            filePath: entry.filePath,
+            duration: frameCount / video.frameRate,
+            frameCount,
+            frameRate: video.frameRate,
+            video,
+            audio: audioStream?.codec_name
+              ? streamDetails(audioStream)
+              : undefined,
+          };
+        }),
+      );
     } catch (error) {
       if (progress && progress.status === "running") {
         progress.status = signal?.aborted ? "cancelled" : "error";
         progress.message = signal?.aborted
           ? "Đã dừng theo yêu cầu."
-          : error instanceof Error ? error.message : "Không thể phân tích video queue.";
+          : error instanceof Error
+            ? error.message
+            : "Không thể phân tích video queue.";
         progress.updatedAt = Date.now();
       }
       throw error;
     }
     const frameRate = reference.source.frameRate;
     const expectedFrames = probes.reduce(
-      (total, probe) => total + Math.round(probe.frameCount / probe.frameRate * frameRate),
+      (total, probe) =>
+        total + Math.round((probe.frameCount / probe.frameRate) * frameRate),
       0,
     );
     const expectedDuration = expectedFrames / frameRate;
     const outputId = randomUUID();
-    const baseName = path.parse(entries[0].fileName).name.replace(/_joined(?: \(\d+\))?$/i, "");
+    const baseName = path
+      .parse(entries[0].fileName)
+      .name.replace(/_joined(?: \(\d+\))?$/i, "");
     let fileName = `${baseName}_queues_joined${extension}`;
     let suffix = 2;
-    while (Array.from(this.exports.values()).some((entry) => entry.fileName.toLowerCase() === fileName.toLowerCase())) {
+    while (
+      Array.from(this.exports.values()).some(
+        (entry) => entry.fileName.toLowerCase() === fileName.toLowerCase(),
+      )
+    ) {
       fileName = `${baseName}_queues_joined (${suffix++})${extension}`;
     }
-    const outputPath = path.join(this.options.storageDirectory, `${outputId}${extension}`);
+    const outputPath = path.join(
+      this.options.storageDirectory,
+      `${outputId}${extension}`,
+    );
     let completedStrategy: "stream-copy" | "fallback" = "stream-copy";
     try {
       try {
-        reportProgress(25, "Đang ghép các video bằng stream-copy…", "stream-copy");
+        reportProgress(
+          25,
+          "Đang ghép các video bằng stream-copy…",
+          "stream-copy",
+        );
         await this.concatenateWithStreamCopy(
           probes.map(({ filePath, duration }) => ({ filePath, duration })),
           outputPath,
           expectedFrames,
           expectedDuration,
           frameRate,
-          (percent) => reportProgress(
-            25 + percent * 0.73,
-            percent >= 99 ? "Đang xác minh video đã ghép…" : "Đang ghép các video…",
-            percent >= 99 ? "checking" : "stream-copy",
-          ),
+          (percent) =>
+            reportProgress(
+              25 + percent * 0.73,
+              percent >= 99
+                ? "Đang xác minh video đã ghép…"
+                : "Đang ghép các video…",
+              percent >= 99 ? "checking" : "stream-copy",
+            ),
           signal,
           forceCopy,
         );
-        console.info(`[JoinSplitVideo] Queue join: joined ${entries.length} exported videos with stream-copy.`);
+        console.info(
+          `[JoinSplitVideo] Queue join: joined ${entries.length} exported videos with stream-copy.`,
+        );
       } catch (copyError) {
         if (signal?.aborted) throw copyError;
         completedStrategy = "fallback";
-        console.warn("[JoinSplitVideo] Queue join: stream-copy was unsafe; re-encoding the queue to the selected profile.", copyError);
+        console.warn(
+          "[JoinSplitVideo] Queue join: stream-copy was unsafe; re-encoding the queue to the selected profile.",
+          copyError,
+        );
         await fs.promises.rm(outputPath, { force: true });
-        reportProgress(25, "Stream-copy không phù hợp; đang encode lại queue…", "fallback");
+        reportProgress(
+          25,
+          "Stream-copy không phù hợp; đang encode lại queue…",
+          "fallback",
+        );
         const temporaryIds: string[] = [];
         try {
           const segments = probes.map((probe, index) => {
@@ -1625,19 +2155,29 @@ export class JoinSplitVideoManager {
             segments,
             reference,
             outputPath,
-            (percent) => reportProgress(
-              25 + percent * 0.73,
-              percent >= 99 ? "Đang xác minh queue đã encode…" : "Đang encode queue bằng GPU…",
-              percent >= 99 ? "checking" : "fallback",
-            ),
+            (percent) =>
+              reportProgress(
+                25 + percent * 0.73,
+                percent >= 99
+                  ? "Đang xác minh queue đã encode…"
+                  : "Đang encode queue bằng GPU…",
+                percent >= 99 ? "checking" : "fallback",
+              ),
             signal,
           );
           reportProgress(98, "Đang xác minh video đã ghép…", "checking");
-          await this.verifyOutput(outputPath, expectedFrames, expectedDuration, frameRate);
+          await this.verifyOutput(
+            outputPath,
+            expectedFrames,
+            expectedDuration,
+            frameRate,
+          );
         } finally {
           for (const id of temporaryIds) this.sources.delete(id);
         }
-        console.info(`[JoinSplitVideo] Queue join: completed with encoding to the selected profile.`);
+        console.info(
+          `[JoinSplitVideo] Queue join: completed with encoding to the selected profile.`,
+        );
       }
       const output = { id: outputId, fileName, filePath: outputPath };
       this.exports.set(outputId, output);
@@ -1658,10 +2198,14 @@ export class JoinSplitVideoManager {
         progress.status = signal?.aborted ? "cancelled" : "error";
         progress.message = signal?.aborted
           ? "Đã dừng theo yêu cầu."
-          : error instanceof Error ? error.message : "Không thể ghép video queue.";
+          : error instanceof Error
+            ? error.message
+            : "Không thể ghép video queue.";
         progress.updatedAt = Date.now();
       }
-      throw new Error(`Không thể ghép các video queue: ${error instanceof Error ? error.message : String(error)}`);
+      throw new Error(
+        `Không thể ghép các video queue: ${error instanceof Error ? error.message : String(error)}`,
+      );
     }
   }
 
@@ -1727,14 +2271,20 @@ export class JoinSplitVideoManager {
   }
 
   private async renderRangeSegments(
-    segments: Array<Pick<JoinSplitVideoRange, "sourceId" | "startFrame" | "endFrame">>,
+    segments: Array<
+      Pick<JoinSplitVideoRange, "sourceId" | "startFrame" | "endFrame">
+    >,
     reference: StoredSource,
     outputPath: string,
     onProgress?: (percent: number) => void,
     signal?: AbortSignal,
   ): Promise<void> {
     const args = [
-      "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
+      "-nostdin",
+      "-hide_banner",
+      "-loglevel",
+      "error",
+      "-y",
       ...(onProgress ? ["-progress", "pipe:1", "-nostats"] : []),
     ];
     const filters: string[] = [];
@@ -1749,21 +2299,19 @@ export class JoinSplitVideoManager {
       const segmentFrames = segment.endFrame - segment.startFrame + 1;
       const duration = segmentFrames / source.frameRate;
       const sourceInputIndex = inputIndex++;
-      const expectedSegmentFrames = Math.round(duration * reference.source.frameRate);
-      const outputSegmentDuration = expectedSegmentFrames / reference.source.frameRate;
+      const expectedSegmentFrames = Math.round(
+        duration * reference.source.frameRate,
+      );
+      const outputSegmentDuration =
+        expectedSegmentFrames / reference.source.frameRate;
       expectedFrames += expectedSegmentFrames;
       const seekTime = (segment.startFrame - 1) / source.frameRate;
-      args.push(
-        "-ss",
-        seekTime.toFixed(9),
-        "-i",
-        stored.filePath,
-      );
+      args.push("-ss", seekTime.toFixed(9), "-i", stored.filePath);
       filters.push(
         `[${sourceInputIndex}:v:0]trim=start_frame=0:end_frame=${segmentFrames},` +
-        `setpts=PTS-STARTPTS,scale=${reference.source.video.width}:${reference.source.video.height},` +
-        `setsar=${reference.source.video.sampleAspectRatio || "1:1"},` +
-        `fps=${reference.source.frameRateText}[v${index}]`,
+          `setpts=PTS-STARTPTS,scale=${reference.source.video.width}:${reference.source.video.height},` +
+          `setsar=${reference.source.video.sampleAspectRatio || "1:1"},` +
+          `fps=${reference.source.frameRateText}[v${index}]`,
       );
       let concatLabels = `[v${index}]`;
       if (!audio) {
@@ -1774,13 +2322,17 @@ export class JoinSplitVideoManager {
       if (source.audio) {
         filters.push(
           `[${sourceInputIndex}:a:0]atrim=start=0:duration=${outputSegmentDuration.toFixed(9)},asetpts=PTS-STARTPTS,` +
-          `aresample=${audio.sampleRate || 48000},aformat=channel_layouts=${audio.channelLayout || "stereo"},` +
-          `apad=pad_dur=${outputSegmentDuration.toFixed(9)},atrim=duration=${outputSegmentDuration.toFixed(9)}[a${index}]`,
+            `aresample=${audio.sampleRate || 48000},aformat=channel_layouts=${audio.channelLayout || "stereo"},` +
+            `apad=pad_dur=${outputSegmentDuration.toFixed(9)},atrim=duration=${outputSegmentDuration.toFixed(9)}[a${index}]`,
         );
       } else {
         const silenceIndex = inputIndex++;
         args.push(
-          "-f", "lavfi", "-t", outputSegmentDuration.toFixed(9), "-i",
+          "-f",
+          "lavfi",
+          "-t",
+          outputSegmentDuration.toFixed(9),
+          "-i",
           `anullsrc=r=${audio.sampleRate || 48000}:cl=${audio.channelLayout || "stereo"}`,
         );
         filters.push(
@@ -1800,23 +2352,42 @@ export class JoinSplitVideoManager {
     const videoEncoders = [
       findHardwareEncoder(reference.source.video.codecName),
       softwareEncoder,
-    ].filter((encoder, index, all): encoder is string =>
-      Boolean(encoder) && all.indexOf(encoder) === index,
+    ].filter(
+      (encoder, index, all): encoder is string =>
+        Boolean(encoder) && all.indexOf(encoder) === index,
     );
     if (!videoEncoders.length) {
-      throw new Error(`Không có encoder khả dụng cho codec ${reference.source.video.codecName}.`);
+      throw new Error(
+        `Không có encoder khả dụng cho codec ${reference.source.video.codecName}.`,
+      );
     }
     const commonArgs = [...args];
     if (audio) {
       const audioEncoder = findEncoder(audio.codecName);
-      if (!audioEncoder) throw new Error(`Không có encoder khả dụng cho codec ${audio.codecName}.`);
-      commonArgs.push("-c:a", audioEncoder, "-ar", String(audio.sampleRate || 48000), "-ac", String(audio.channels || 2));
+      if (!audioEncoder)
+        throw new Error(
+          `Không có encoder khả dụng cho codec ${audio.codecName}.`,
+        );
+      commonArgs.push(
+        "-c:a",
+        audioEncoder,
+        "-ar",
+        String(audio.sampleRate || 48000),
+        "-ac",
+        String(audio.channels || 2),
+      );
     } else {
       commonArgs.push("-an");
     }
     const expectedDuration = expectedFrames / reference.source.frameRate;
-    commonArgs.push("-frames:v", String(expectedFrames), "-t", expectedDuration.toFixed(9));
-    if (outputExtension(reference.source) === ".mp4") commonArgs.push("-movflags", "+faststart");
+    commonArgs.push(
+      "-frames:v",
+      String(expectedFrames),
+      "-t",
+      expectedDuration.toFixed(9),
+    );
+    if (outputExtension(reference.source) === ".mp4")
+      commonArgs.push("-movflags", "+faststart");
     try {
       let lastError: unknown;
       for (const [index, encoder] of videoEncoders.entries()) {
@@ -1835,29 +2406,44 @@ export class JoinSplitVideoManager {
             signal,
           );
           const stat = await fs.promises.stat(outputPath);
-          if (!stat.isFile() || stat.size <= 0) throw new Error("FFmpeg tạo tệp đầu ra rỗng.");
-          await this.verifyOutput(outputPath, expectedFrames, expectedDuration, reference.source.frameRate);
+          if (!stat.isFile() || stat.size <= 0)
+            throw new Error("FFmpeg tạo tệp đầu ra rỗng.");
+          await this.verifyOutput(
+            outputPath,
+            expectedFrames,
+            expectedDuration,
+            reference.source.frameRate,
+          );
           if (index > 0) {
-            console.warn(`[JoinSplitVideo] QSV không khả dụng cho đoạn đã ghép; đã dùng ${encoder}.`);
+            console.warn(
+              `[JoinSplitVideo] QSV không khả dụng cho đoạn đã ghép; đã dùng ${encoder}.`,
+            );
           } else if (encoder.endsWith("_qsv")) {
-            console.info(`[JoinSplitVideo] Đã encode bằng Intel QSV (${encoder}).`);
+            console.info(
+              `[JoinSplitVideo] Đã encode bằng Intel QSV (${encoder}).`,
+            );
           }
           onProgress?.(99);
           return;
         } catch (error) {
           lastError = error;
           await fs.promises.rm(outputPath, { force: true });
-          if (signal?.aborted || index === videoEncoders.length - 1) throw error;
+          if (signal?.aborted || index === videoEncoders.length - 1)
+            throw error;
           console.warn(
             `[JoinSplitVideo] Encode bằng ${encoder} thất bại; đang thử encoder dự phòng.`,
             error,
           );
         }
       }
-      throw lastError instanceof Error ? lastError : new Error("Không thể encode video.");
+      throw lastError instanceof Error
+        ? lastError
+        : new Error("Không thể encode video.");
     } catch (error) {
       await fs.promises.rm(outputPath, { force: true });
-      throw new Error(`Không thể ghép và xuất các đoạn đã chọn: ${error instanceof Error ? error.message : String(error)}`);
+      throw new Error(
+        `Không thể ghép và xuất các đoạn đã chọn: ${error instanceof Error ? error.message : String(error)}`,
+      );
     }
   }
 
@@ -1878,11 +2464,14 @@ export class JoinSplitVideoManager {
       if (frameNumber > source.frameCount) return true;
       const timestamp = (frameNumber - 1) * frameDuration;
       return source.keyframeTimes!.some(
-        (keyframeTime) => Math.abs(keyframeTime - timestamp) <= frameDuration * 0.25,
+        (keyframeTime) =>
+          Math.abs(keyframeTime - timestamp) <= frameDuration * 0.25,
       );
     };
-    if (!isKeyframe(range.startFrame)) return "cut start is not aligned to a keyframe";
-    if (!isKeyframe(range.endFrame + 1)) return "cut end is not aligned to the next keyframe";
+    if (!isKeyframe(range.startFrame))
+      return "cut start is not aligned to a keyframe";
+    if (!isKeyframe(range.endFrame + 1))
+      return "cut end is not aligned to the next keyframe";
     return null;
   }
 
@@ -1893,11 +2482,17 @@ export class JoinSplitVideoManager {
     extension: string,
     queueIndex?: number,
   ): string {
-    const baseName = path.parse(sourceName).name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_") || "video";
+    const baseName =
+      path.parse(sourceName).name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_") ||
+      "video";
     const queuePrefix = queueIndex === undefined ? "" : `Q${queueIndex}_`;
     let fileName = `${queuePrefix}${baseName}_${String(range.startFrame).padStart(6, "0")}-${String(range.endFrame).padStart(6, "0")}${extension}`;
     let suffix = 2;
-    while (previous.some((item) => item.fileName.toLowerCase() === fileName.toLowerCase())) {
+    while (
+      previous.some(
+        (item) => item.fileName.toLowerCase() === fileName.toLowerCase(),
+      )
+    ) {
       fileName = `${queuePrefix}${baseName}_${String(range.startFrame).padStart(6, "0")}-${String(range.endFrame).padStart(6, "0")} (${suffix++})${extension}`;
     }
     return fileName;
@@ -1914,13 +2509,18 @@ export class JoinSplitVideoManager {
     onVerifying?: () => void,
   ): Promise<void> {
     const sourceFile = source.filePath;
-    const duration = (range.endFrame - range.startFrame + 1) / source.source.frameRate;
+    const duration =
+      (range.endFrame - range.startFrame + 1) / source.source.frameRate;
     const expectedFrames = encode
       ? Math.round(duration * reference.source.frameRate)
       : range.endFrame - range.startFrame + 1;
     const outputDuration = expectedFrames / reference.source.frameRate;
     const args = [
-      "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
+      "-nostdin",
+      "-hide_banner",
+      "-loglevel",
+      "error",
+      "-y",
       ...(onProgress ? ["-progress", "pipe:1", "-nostats"] : []),
     ];
     if (!encode) {
@@ -1930,7 +2530,14 @@ export class JoinSplitVideoManager {
         args.push("-i", sourceFile);
       } else {
         const startSeconds = (range.startFrame - 1) / source.source.frameRate;
-        args.push("-ss", startSeconds.toFixed(9), "-i", sourceFile, "-t", outputDuration.toFixed(9));
+        args.push(
+          "-ss",
+          startSeconds.toFixed(9),
+          "-i",
+          sourceFile,
+          "-t",
+          outputDuration.toFixed(9),
+        );
       }
       args.push("-map", "0:v:0", "-map", "0:a:0?", "-c", "copy");
       args.push("-frames:v", String(expectedFrames));
@@ -1954,42 +2561,68 @@ export class JoinSplitVideoManager {
         `setsar=${reference.source.video.sampleAspectRatio || "1:1"},` +
         `fps=${reference.source.frameRateText}[vout]`;
       const seekTime = (range.startFrame - 1) / source.source.frameRate;
-      args.push("-ss", seekTime.toFixed(9), "-i", sourceFile, "-filter_complex", filters, "-map", "[vout]");
+      args.push(
+        "-ss",
+        seekTime.toFixed(9),
+        "-i",
+        sourceFile,
+        "-filter_complex",
+        filters,
+        "-map",
+        "[vout]",
+      );
       if (source.source.audio && reference.source.audio) {
         args.push(
           "-filter_complex",
           `[0:a:0]atrim=start=0:duration=${outputDuration.toFixed(9)},asetpts=PTS-STARTPTS,` +
-          `aresample=${reference.source.audio.sampleRate || 48000},` +
-          `apad=pad_dur=${outputDuration.toFixed(9)},atrim=duration=${outputDuration.toFixed(9)}[aout]`,
-          "-map", "[aout]",
+            `aresample=${reference.source.audio.sampleRate || 48000},` +
+            `apad=pad_dur=${outputDuration.toFixed(9)},atrim=duration=${outputDuration.toFixed(9)}[aout]`,
+          "-map",
+          "[aout]",
         );
       } else if (reference.source.audio) {
         args.push(
-          "-f", "lavfi", "-t", outputDuration.toFixed(9),
-          "-i", `anullsrc=r=${reference.source.audio.sampleRate || 48000}:cl=${reference.source.audio.channelLayout || "stereo"}`,
-          "-map", "1:a:0",
+          "-f",
+          "lavfi",
+          "-t",
+          outputDuration.toFixed(9),
+          "-i",
+          `anullsrc=r=${reference.source.audio.sampleRate || 48000}:cl=${reference.source.audio.channelLayout || "stereo"}`,
+          "-map",
+          "1:a:0",
         );
       }
       const softwareEncoder = findEncoder(reference.source.video.codecName);
       const videoEncoders = [
         findHardwareEncoder(reference.source.video.codecName),
         softwareEncoder,
-      ].filter((encoder, index, all): encoder is string =>
-        Boolean(encoder) && all.indexOf(encoder) === index,
+      ].filter(
+        (encoder, index, all): encoder is string =>
+          Boolean(encoder) && all.indexOf(encoder) === index,
       );
       if (!videoEncoders.length) {
-        throw new Error(`Không có encoder khả dụng cho codec ${reference.source.video.codecName}.`);
+        throw new Error(
+          `Không có encoder khả dụng cho codec ${reference.source.video.codecName}.`,
+        );
       }
       if (reference.source.audio && audioEncoder) {
         args.push(
-          "-c:a", audioEncoder,
-          "-ar", String(reference.source.audio.sampleRate || 48000),
-          "-ac", String(reference.source.audio.channels || 2),
+          "-c:a",
+          audioEncoder,
+          "-ar",
+          String(reference.source.audio.sampleRate || 48000),
+          "-ac",
+          String(reference.source.audio.channels || 2),
         );
       } else {
         args.push("-an");
       }
-      args.push("-frames:v", String(expectedFrames), "-t", outputDuration.toFixed(9));
+      args.push(
+        "-frames:v",
+        String(expectedFrames),
+        "-t",
+        outputDuration.toFixed(9),
+      );
       if (outputExtension(reference.source) === ".mp4") {
         args.push("-movflags", "+faststart");
       }
@@ -1999,49 +2632,80 @@ export class JoinSplitVideoManager {
         try {
           await runProcess(
             this.options.ffmpegPath,
-            [...commonArgs, ...getVideoEncoderArgs(encoder, reference.source.video), outputPath],
+            [
+              ...commonArgs,
+              ...getVideoEncoderArgs(encoder, reference.source.video),
+              outputPath,
+            ],
             1024 * 1024,
             onProgress,
             outputDuration,
             signal,
           );
           const stat = await fs.promises.stat(outputPath);
-          if (!stat.isFile() || stat.size <= 0) throw new Error("FFmpeg tạo tệp đầu ra rỗng.");
+          if (!stat.isFile() || stat.size <= 0)
+            throw new Error("FFmpeg tạo tệp đầu ra rỗng.");
           onVerifying?.();
-          await this.verifyOutput(outputPath, expectedFrames, outputDuration, reference.source.frameRate);
+          await this.verifyOutput(
+            outputPath,
+            expectedFrames,
+            outputDuration,
+            reference.source.frameRate,
+          );
           if (index > 0) {
-            console.warn(`[JoinSplitVideo] QSV không khả dụng cho ${source.source.fileName}; đã dùng ${encoder}.`);
+            console.warn(
+              `[JoinSplitVideo] QSV không khả dụng cho ${source.source.fileName}; đã dùng ${encoder}.`,
+            );
           } else if (encoder.endsWith("_qsv")) {
-            console.info(`[JoinSplitVideo] Đã encode bằng Intel QSV (${encoder}).`);
+            console.info(
+              `[JoinSplitVideo] Đã encode bằng Intel QSV (${encoder}).`,
+            );
           }
           onProgress?.(99);
           return;
         } catch (error) {
           lastError = error;
           await fs.promises.rm(outputPath, { force: true });
-          if (signal?.aborted || index === videoEncoders.length - 1) throw error;
+          if (signal?.aborted || index === videoEncoders.length - 1)
+            throw error;
           console.warn(
             `[JoinSplitVideo] Encode bằng ${encoder} thất bại; đang thử encoder dự phòng.`,
             error,
           );
         }
       }
-      throw lastError instanceof Error ? lastError : new Error("Không thể encode video.");
+      throw lastError instanceof Error
+        ? lastError
+        : new Error("Không thể encode video.");
     }
 
     try {
       if (!encode) {
-        await runProcess(this.options.ffmpegPath, args, 1024 * 1024, onProgress, outputDuration, signal);
+        await runProcess(
+          this.options.ffmpegPath,
+          args,
+          1024 * 1024,
+          onProgress,
+          outputDuration,
+          signal,
+        );
         const stat = await fs.promises.stat(outputPath);
-        if (!stat.isFile() || stat.size <= 0) throw new Error("FFmpeg tạo tệp đầu ra rỗng.");
+        if (!stat.isFile() || stat.size <= 0)
+          throw new Error("FFmpeg tạo tệp đầu ra rỗng.");
         onVerifying?.();
         // Allow ±30 frame tolerance and ±5s duration tolerance for stream-copy due to keyframe-seeking inaccuracy
-        await this.verifyOutput(outputPath, expectedFrames, outputDuration, reference.source.frameRate, {
-          allowFrameTolerance: true,
-          maxFrameTolerance: 30,
-          allowDurationTolerance: true,
-          maxDurationTolerance: 5.0,
-        });
+        await this.verifyOutput(
+          outputPath,
+          expectedFrames,
+          outputDuration,
+          reference.source.frameRate,
+          {
+            allowFrameTolerance: true,
+            maxFrameTolerance: 30,
+            allowDurationTolerance: true,
+            maxDurationTolerance: 5.0,
+          },
+        );
         onProgress?.(99);
       }
     } catch (error) {
@@ -2051,5 +2715,4 @@ export class JoinSplitVideoManager {
       );
     }
   }
-
 }
