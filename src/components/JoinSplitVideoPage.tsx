@@ -700,26 +700,8 @@ export default function JoinSplitVideoPage() {
     setNotice(null);
     try {
       for (const originalFile of candidates) {
-        let file = originalFile;
-
-        if (/\.ts$/i.test(file.name)) {
-          setNotice(`Đang chuyển đổi ${file.name} sang MP4...`);
-
-          try {
-            const ffmpeg = await getFFmpeg();
-            file = await remuxTsToMp4(file, ffmpeg);
-          } catch (error) {
-            const message =
-              error instanceof Error
-                ? error.message
-                : `Không thể chuyển đổi ${file.name} sang MP4.`;
-
-            setError(message);
-            continue;
-          }
-        }
-
         const uploadId = crypto.randomUUID();
+
         const updateJob = (update: Partial<UploadJob>) => {
           setUploadJobs((current) =>
             current.map((job) =>
@@ -727,32 +709,81 @@ export default function JoinSplitVideoPage() {
             ),
           );
         };
-        setUploadingName(file.name);
+
+        setUploadingName(originalFile.name);
+
         setUploadJobs((current) => [
           ...current,
           {
             id: uploadId,
-            fileName: file.name,
+            fileName: originalFile.name,
             percent: 0,
-            stage: "Đang tải video lên…",
+            stage: /\.ts$/i.test(originalFile.name)
+              ? "Đang chuyển đổi TS sang MP4..."
+              : "Đang tải video lên…",
             status: "uploading",
           },
         ]);
 
+        let file = originalFile;
+
+        if (/\.ts$/i.test(file.name)) {
+          try {
+            updateJob({
+              percent: 5,
+              stage: "Đang chuyển đổi TS sang MP4...",
+              status: "uploading",
+            });
+
+            const ffmpeg = await getFFmpeg();
+
+            file = await remuxTsToMp4(file, ffmpeg);
+
+            updateJob({
+              percent: 10,
+              stage: "Chuyển đổi hoàn tất, chuẩn bị tải lên...",
+              status: "uploading",
+            });
+          } catch (error) {
+            const message =
+              error instanceof Error
+                ? error.message
+                : `Không thể chuyển đổi ${originalFile.name} sang MP4.`;
+
+            updateJob({
+              status: "error",
+              stage: "Chuyển đổi TS thất bại.",
+              error: message,
+            });
+
+            setError(message);
+            continue;
+          }
+        }
+
         let resolveUploadSent!: () => void;
+
         const uploadSent = new Promise<void>((resolve) => {
           resolveUploadSent = resolve;
         });
+
         let uploadResponseReceived = false;
+
         const uploadRequest = new Promise<{ source: JoinSplitVideoSource }>(
           (resolve, reject) => {
             const xhr = new XMLHttpRequest();
+
             xhr.open("POST", `${API}/files`);
+
             xhr.setRequestHeader("Content-Type", "application/octet-stream");
+
             xhr.setRequestHeader("X-File-Name", encodeURIComponent(file.name));
+
             xhr.setRequestHeader("X-Upload-Id", uploadId);
+
             xhr.upload.addEventListener("progress", (event) => {
               if (!event.lengthComputable) return;
+
               updateJob({
                 percent: Math.min(
                   60,
@@ -762,20 +793,24 @@ export default function JoinSplitVideoPage() {
                 status: "uploading",
               });
             });
+
             xhr.upload.addEventListener("load", () => {
               updateJob({
                 percent: 60,
                 stage: "Đang phân tích video…",
                 status: "analyzing",
               });
+
               resolveUploadSent();
             });
+
             xhr.addEventListener("load", () => {
               try {
                 const result = JSON.parse(xhr.responseText) as {
                   source?: JoinSplitVideoSource;
                   error?: string;
                 };
+
                 if (xhr.status < 200 || xhr.status >= 300) {
                   reject(
                     new Error(
@@ -795,22 +830,30 @@ export default function JoinSplitVideoPage() {
                 );
               }
             });
+
             xhr.addEventListener("error", () =>
-              reject(new Error(`Không thể tải ${file.name} lên máy chủ.`)),
+              reject(
+                new Error(`Không thể tải ${originalFile.name} lên máy chủ.`),
+              ),
             );
+
             xhr.addEventListener("abort", () =>
-              reject(new Error(`Đã hủy tải ${file.name}.`)),
+              reject(new Error(`Đã hủy tải ${originalFile.name}.`)),
             );
+
             xhr.send(file);
           },
         );
+
         const pollProgress = async () => {
           await uploadSent;
+
           while (!uploadResponseReceived) {
             try {
               const response = await fetch(
                 `${API}/files/upload-progress/${encodeURIComponent(uploadId)}`,
               );
+
               if (response.ok) {
                 const progress = await responseJson<{
                   status: "processing" | "done" | "error";
@@ -818,6 +861,7 @@ export default function JoinSplitVideoPage() {
                   stage: string;
                   error?: string;
                 }>(response);
+
                 updateJob({
                   percent: progress.percent,
                   stage: progress.stage,
@@ -835,37 +879,53 @@ export default function JoinSplitVideoPage() {
                 pollError,
               );
             }
+
             await new Promise((resolve) => window.setTimeout(resolve, 400));
           }
         };
+
         const polling = pollProgress();
+
         try {
           const result = await uploadRequest;
+
           uploadResponseReceived = true;
+
           await polling;
+
           setSources((current) => [...current, result.source]);
+
           setSelectedSourceIds((current) =>
             current.length ? current : [result.source.id],
           );
+
           setActiveSourceId((current) => current || result.source.id);
+
           setReferenceSourceId((current) => current || result.source.id);
+
           setUploadJobs((current) =>
             current.filter((job) => job.id !== uploadId),
           );
-          setNotice(`Đã tải và phân tích ${file.name}.`);
+
+          setNotice(`Đã tải và phân tích ${originalFile.name}.`);
         } catch (uploadError) {
           uploadResponseReceived = true;
+
           resolveUploadSent();
+
           await polling;
+
           const message =
             uploadError instanceof Error
               ? uploadError.message
-              : `Không thể tải ${file.name}.`;
+              : `Không thể tải ${originalFile.name}.`;
+
           updateJob({
             status: "error",
             stage: "Tải hoặc phân tích thất bại.",
             error: message,
           });
+
           setError(message);
         }
       }
