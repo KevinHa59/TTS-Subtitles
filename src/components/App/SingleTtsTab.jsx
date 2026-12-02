@@ -130,8 +130,8 @@ export default function SingleTtsTab({
             </div>
             <input
               type="range"
-              min="0.6"
-              max="1.8"
+              min="0.1"
+              max="2"
               step="0.05"
               value={singleSpeed}
               onChange={(e) => setSingleSpeed(parseFloat(e.target.value))}
@@ -171,7 +171,8 @@ export default function SingleTtsTab({
               Clean audio bằng F5-TTS Vietnamese ViVoice
             </span>
             <span className="mt-0.5 block text-[10px] text-slate-500">
-              Tái tạo audio từ giọng vừa tổng hợp và transcript; thời gian xử lý sẽ lâu hơn.
+              Tái tạo audio từ giọng vừa tổng hợp và transcript; thời gian xử lý
+              sẽ lâu hơn.
             </span>
           </span>
         </label>

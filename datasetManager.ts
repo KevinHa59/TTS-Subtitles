@@ -32,12 +32,21 @@ export interface DatasetClip {
 export interface DatasetInfo {
   id: string;
   voiceName: string;
+  ttsSettings?: DatasetTtsSettings;
   createdAt: string;
   originalAudioFilename: string;
   whisperModelUsed: string;
   totalClips: number;
   totalDurationSec: number;
   clips: DatasetClip[];
+}
+
+export interface DatasetTtsSettings {
+  voiceId?: string;
+  model: string;
+  speakerId?: number;
+  speed: number;
+  clean: boolean;
 }
 
 export interface DatasetChunkStatus {
@@ -921,6 +930,7 @@ export interface GeneratedTtsDatasetClip {
 export function saveGeneratedTtsDataset(
   voiceName: string,
   sourceClips: GeneratedTtsDatasetClip[],
+  ttsSettings?: DatasetTtsSettings,
 ): DatasetInfo {
   if (!Array.isArray(sourceClips) || sourceClips.length === 0) {
     throw new Error("Dataset cần có ít nhất một đoạn audio.");
@@ -962,6 +972,7 @@ export function saveGeneratedTtsDataset(
     const info: DatasetInfo = {
       id: datasetId,
       voiceName: voiceName.trim() || "TTS",
+      ...(ttsSettings ? { ttsSettings } : {}),
       createdAt: new Date().toISOString(),
       originalAudioFilename: "text_to_speech",
       whisperModelUsed: "generated_tts",
@@ -987,6 +998,51 @@ export function saveGeneratedTtsDataset(
     fs.rmSync(datasetDir, { recursive: true, force: true });
     throw error;
   }
+}
+
+export function replaceDatasetWithGeneratedTts(
+  datasetId: string,
+  voiceName: string,
+  newClips: GeneratedTtsDatasetClip[],
+  ttsSettings?: DatasetTtsSettings,
+): DatasetInfo {
+  const existingDataset = getDataset(datasetId);
+  if (!existingDataset) {
+    throw new Error(`Dataset ${datasetId} không tồn tại.`);
+  }
+  if (newClips.length === 0) {
+    throw new Error("Cần có ít nhất một đoạn mới để mở rộng dataset.");
+  }
+
+  const existingWavDir = path.join(DATASETS_ROOT, datasetId, "wav");
+  const clipsToSave = [
+    ...existingDataset.clips.map((clip) => ({
+      text: clip.text,
+      wavPath: path.join(existingWavDir, clip.filename),
+    })),
+    ...newClips,
+  ];
+  const replacement = saveGeneratedTtsDataset(
+    voiceName,
+    clipsToSave,
+    ttsSettings ?? existingDataset.ttsSettings,
+  );
+
+  try {
+    deleteDataset(datasetId);
+  } catch (error) {
+    try {
+      deleteDataset(replacement.id);
+    } catch (cleanupError) {
+      console.error(
+        `[Dataset] Không thể dọn dataset thay thế ${replacement.id}:`,
+        cleanupError,
+      );
+    }
+    throw error;
+  }
+
+  return replacement;
 }
 
 // Generate ZIP file of dataset for Google Colab upload

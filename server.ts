@@ -63,6 +63,7 @@ import {
   DatasetPreparationProgress,
   DatasetChunkStatus,
   type DatasetInfo,
+  type DatasetTtsSettings,
   type GeneratedTtsDatasetClip,
   listDatasets,
   getDataset,
@@ -71,6 +72,7 @@ import {
   deleteDataset,
   createDatasetZip,
   saveGeneratedTtsDataset,
+  replaceDatasetWithGeneratedTts,
   mergeDatasetZips,
   getAvailableWhisperModels,
 } from "./datasetManager";
@@ -222,6 +224,8 @@ interface TextToSpeechDatasetJob {
   completedClips: number;
   totalClips: number;
   message: string;
+  stopRequested: boolean;
+  stopped?: boolean;
   dataset?: Pick<
     DatasetInfo,
     "id" | "voiceName" | "totalClips" | "totalDurationSec"
@@ -231,6 +235,11 @@ interface TextToSpeechDatasetJob {
 }
 
 const textToSpeechDatasetJobs = new Map<string, TextToSpeechDatasetJob>();
+const activeDatasetExtensionJobs = new Map<string, string>();
+const textToSpeechDatasetPreviewPaths = new Map<
+  string,
+  { paths: string[]; clipNumberOffset: number }
+>();
 const MAX_DATASET_UPLOAD_BYTES = 4 * 1024 * 1024 * 1024;
 
 // PID file for Windows Stop-App.bat process tracking
@@ -4623,6 +4632,11 @@ app.get("/api/dataset/:datasetId/export-zip", (req: Request, res: Response) => {
 // Delete dataset
 app.delete("/api/dataset/:datasetId", (req: Request, res: Response) => {
   try {
+    if (activeDatasetExtensionJobs.has(req.params.datasetId)) {
+      return res.status(409).json({
+        error: "Không thể xóa dataset khi đang có tác vụ mở rộng.",
+      });
+    }
     const ok = deleteDataset(req.params.datasetId);
     if (!ok) {
       return res.status(404).json({ error: "Không tìm thấy dataset để xóa." });
@@ -4949,11 +4963,15 @@ function startTextToSpeechDatasetJob(options: {
   voiceName: string;
   speed: number;
   clean: boolean;
+  ttsSettings: DatasetTtsSettings;
+  replaceDatasetId?: string;
+  clipNumberOffset: number;
 }): TextToSpeechDatasetJob {
   const now = Date.now();
   for (const [id, job] of textToSpeechDatasetJobs) {
     if (job.status !== "processing" && now - job.updatedAt > 30 * 60 * 1000) {
       textToSpeechDatasetJobs.delete(id);
+      textToSpeechDatasetPreviewPaths.delete(id);
     }
   }
 
@@ -4964,9 +4982,18 @@ function startTextToSpeechDatasetJob(options: {
     completedClips: 0,
     totalClips: options.segments.length,
     message: "Đang chuẩn bị tạo dataset...",
+    stopRequested: false,
     updatedAt: now,
   };
   textToSpeechDatasetJobs.set(job.id, job);
+  const preview = {
+    paths: [] as string[],
+    clipNumberOffset: options.clipNumberOffset,
+  };
+  textToSpeechDatasetPreviewPaths.set(job.id, preview);
+  if (options.replaceDatasetId) {
+    activeDatasetExtensionJobs.set(options.replaceDatasetId, job.id);
+  }
 
   void (async () => {
     let tempDir: string | undefined;
@@ -4976,7 +5003,11 @@ function startTextToSpeechDatasetJob(options: {
       );
       const generatedClips: GeneratedTtsDatasetClip[] = [];
       for (let index = 0; index < options.segments.length; index += 1) {
-        const clipName = `clip_${String(index + 1).padStart(4, "0")}`;
+        if (job.stopRequested && generatedClips.length > 0) break;
+        const clipName = `clip_${String(
+          options.clipNumberOffset + index + 1,
+        ).padStart(4, "0")}`;
+        const tempClipName = `clip_${String(index + 1).padStart(4, "0")}`;
         job.message = `Đang tạo ${clipName} (${index + 1}/${options.segments.length})...`;
         job.updatedAt = Date.now();
         const result = await synthesizeSpeech({
@@ -4987,8 +5018,8 @@ function startTextToSpeechDatasetJob(options: {
           format: "wav",
           clean: options.clean,
         });
-        const sourcePath = path.join(tempDir, `${clipName}-source.wav`);
-        const normalizedPath = path.join(tempDir, `${clipName}.wav`);
+        const sourcePath = path.join(tempDir, `${tempClipName}-source.wav`);
+        const normalizedPath = path.join(tempDir, `${tempClipName}.wav`);
         fs.writeFileSync(sourcePath, result.audio);
         const ffmpegResult = await runChildProcess(
           resolveFfmpegPath(),
@@ -5018,6 +5049,7 @@ function startTextToSpeechDatasetJob(options: {
           text: options.segments[index],
           wavPath: normalizedPath,
         });
+        preview.paths[index] = normalizedPath;
         job.completedClips = index + 1;
         job.progressPercent = Math.min(
           99,
@@ -5026,29 +5058,54 @@ function startTextToSpeechDatasetJob(options: {
         job.updatedAt = Date.now();
       }
 
-      job.message = "Đang đóng gói dataset ZIP...";
+      job.message = options.replaceDatasetId
+        ? "Đang đóng gói và thay dataset cũ..."
+        : "Đang đóng gói dataset ZIP...";
       job.updatedAt = Date.now();
-      const dataset = saveGeneratedTtsDataset(
-        options.voiceName,
-        generatedClips,
-      );
+      const dataset = options.replaceDatasetId
+        ? replaceDatasetWithGeneratedTts(
+            options.replaceDatasetId,
+            options.voiceName,
+            generatedClips,
+            options.ttsSettings,
+          )
+          : saveGeneratedTtsDataset(
+              options.voiceName,
+              generatedClips,
+              options.ttsSettings,
+            );
       job.dataset = {
         id: dataset.id,
         voiceName: dataset.voiceName,
         totalClips: dataset.totalClips,
         totalDurationSec: dataset.totalDurationSec,
       };
+      job.stopped = generatedClips.length < job.totalClips;
       job.status = "completed";
-      job.progressPercent = 100;
-      job.message = "Dataset đã tạo xong.";
+      job.progressPercent = job.stopped
+        ? Math.round((job.completedClips / job.totalClips) * 100)
+        : 100;
+      job.message = job.stopped
+        ? `Đã dừng và lưu ${job.completedClips}/${job.totalClips} câu.`
+        : "Dataset đã tạo xong.";
     } catch (error) {
       job.status = "failed";
       job.error = error instanceof Error ? error.message : String(error);
       job.message = "Không thể tạo dataset.";
       console.error(`[Dataset TTS] Job ${job.id} failed:`, error);
     } finally {
-      if (tempDir) fs.rmSync(tempDir, { recursive: true, force: true });
-      job.updatedAt = Date.now();
+      try {
+        if (tempDir) fs.rmSync(tempDir, { recursive: true, force: true });
+      } finally {
+        preview.paths.length = 0;
+        if (
+          options.replaceDatasetId &&
+          activeDatasetExtensionJobs.get(options.replaceDatasetId) === job.id
+        ) {
+          activeDatasetExtensionJobs.delete(options.replaceDatasetId);
+        }
+        job.updatedAt = Date.now();
+      }
     }
   })();
 
@@ -5063,6 +5120,8 @@ app.post("/api/dataset/tts", (req: Request, res: Response) => {
     voiceName,
     speed = 1,
     clean = false,
+    voiceId,
+    replaceDatasetId,
   } = req.body || {};
   if (
     !Array.isArray(segments) ||
@@ -5080,6 +5139,34 @@ app.post("/api/dataset/tts", (req: Request, res: Response) => {
   }
   if (typeof model !== "string" || model.trim().length === 0) {
     return res.status(400).json({ error: "Vui lòng chọn giọng đọc." });
+  }
+  if (voiceId !== undefined && typeof voiceId !== "string") {
+    return res.status(400).json({ error: "Mã giọng đọc không hợp lệ." });
+  }
+  if (
+    replaceDatasetId !== undefined &&
+    (typeof replaceDatasetId !== "string" ||
+      !/^[a-zA-Z0-9_-]+$/.test(replaceDatasetId))
+  ) {
+    return res.status(400).json({ error: "Mã dataset không hợp lệ." });
+  }
+  if (
+    replaceDatasetId &&
+    activeDatasetExtensionJobs.has(replaceDatasetId)
+  ) {
+    return res.status(409).json({
+      error: "Dataset này đang được mở rộng trong một tác vụ khác.",
+    });
+  }
+  let clipNumberOffset = 0;
+  if (replaceDatasetId) {
+    const existingDataset = getDataset(replaceDatasetId);
+    if (!existingDataset) {
+      return res
+        .status(404)
+        .json({ error: "Không tìm thấy dataset cần mở rộng." });
+    }
+    clipNumberOffset = existingDataset.clips.length;
   }
   if (typeof clean !== "boolean") {
     return res.status(400).json({ error: "Trường clean phải có kiểu boolean." });
@@ -5104,6 +5191,15 @@ app.post("/api/dataset/tts", (req: Request, res: Response) => {
     voiceName: typeof voiceName === "string" ? voiceName : model,
     speed,
     clean,
+    ttsSettings: {
+      ...(voiceId ? { voiceId } : {}),
+      model: model.trim(),
+      ...(typeof speakerId === "number" ? { speakerId } : {}),
+      speed,
+      clean,
+    },
+    replaceDatasetId,
+    clipNumberOffset,
   });
   res.status(202).json({ success: true, job: getPublicTextToSpeechDatasetJob(job) });
 });
@@ -5114,6 +5210,64 @@ app.get("/api/dataset/tts/:jobId", (req: Request, res: Response) => {
     return res.status(404).json({ error: "Không tìm thấy tác vụ tạo dataset." });
   }
   res.json({ success: true, job: getPublicTextToSpeechDatasetJob(job) });
+});
+
+app.get(
+  "/api/dataset/tts/:jobId/audio/:clipIndex",
+  (req: Request, res: Response) => {
+    const job = textToSpeechDatasetJobs.get(req.params.jobId);
+    const preview = textToSpeechDatasetPreviewPaths.get(req.params.jobId);
+    const clipIndex = Number(req.params.clipIndex);
+    if (!job || !preview || !Number.isInteger(clipIndex) || clipIndex < 0) {
+      return res.status(404).send("Audio clip không tồn tại.");
+    }
+
+    let clipPath: string | undefined = preview.paths[clipIndex];
+    if (job.status === "completed" && job.dataset) {
+      const dataset = getDataset(job.dataset.id);
+      const clip =
+        dataset?.clips[preview.clipNumberOffset + clipIndex];
+      clipPath = clip
+        ? path.join(
+            __dirname,
+            "datasets_storage",
+            job.dataset.id,
+            "wav",
+            clip.filename,
+          )
+        : undefined;
+    }
+    if (!clipPath || !fs.existsSync(clipPath)) {
+      return res.status(404).send("Audio clip chưa sẵn sàng.");
+    }
+
+    res.setHeader("Content-Type", "audio/wav");
+    fs.createReadStream(clipPath).pipe(res);
+  },
+);
+
+app.post("/api/dataset/tts/:jobId/stop", (req: Request, res: Response) => {
+  const job = textToSpeechDatasetJobs.get(req.params.jobId);
+  if (!job) {
+    return res.status(404).json({ error: "Không tìm thấy tác vụ tạo dataset." });
+  }
+  if (job.status !== "processing") {
+    if (job.status === "completed") {
+      return res.json({
+        success: true,
+        job: getPublicTextToSpeechDatasetJob(job),
+      });
+    }
+    return res.status(409).json({ error: "Tác vụ đã kết thúc." });
+  }
+
+  job.stopRequested = true;
+  job.message = "Đang hoàn thành câu hiện tại trước khi lưu dataset...";
+  job.updatedAt = Date.now();
+  res.status(202).json({
+    success: true,
+    job: getPublicTextToSpeechDatasetJob(job),
+  });
 });
 
 app.post("/api/tts/download", async (req: Request, res: Response) => {
