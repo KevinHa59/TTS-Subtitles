@@ -164,6 +164,10 @@ export default function JoinSplitVideoPage() {
     JoinSplitTimelineClipItem[]
   >([]);
   const [magnetEnabled, setMagnetEnabled] = useState(true);
+  const [advanceCutOpen, setAdvanceCutOpen] = useState(false);
+  const [advanceDeleteLeft, setAdvanceDeleteLeft] = useState(true);
+  const [advanceDeleteRight, setAdvanceDeleteRight] = useState(false);
+  const [advanceApplyAll, setAdvanceApplyAll] = useState(false);
   const [activeClipId, setActiveClipId] = useState<string | null>(null);
   const [activeSourceId, setActiveSourceId] = useState<string | null>(null);
   const timelineSourceIds = useMemo(
@@ -1490,6 +1494,225 @@ export default function JoinSplitVideoPage() {
     setError(null);
   };
 
+  // Compute target clip and frame counts at current playhead for Advance cut clip
+  const advanceCutTarget = useMemo(() => {
+    if (!timelineClips.length) return null;
+    const time = playhead;
+    const targetClip = timelineClips.find(
+      (c) => time > c.start + 1e-4 && time < c.end - 1e-4,
+    );
+    if (!targetClip) return null;
+    const localTime = time - targetClip.start;
+    const splitFrame = Math.max(
+      targetClip.startFrame,
+      Math.min(
+        targetClip.endFrame - 1,
+        targetClip.startFrame +
+          Math.floor(localTime * targetClip.source.frameRate + 1e-6),
+      ),
+    );
+    if (
+      splitFrame < targetClip.startFrame ||
+      splitFrame >= targetClip.endFrame
+    ) {
+      return null;
+    }
+    const leftFrames = splitFrame - targetClip.startFrame + 1;
+    const rightFrames = targetClip.endFrame - splitFrame;
+    return {
+      targetClip,
+      splitFrame,
+      leftFrames,
+      rightFrames,
+    };
+  }, [playhead, timelineClips]);
+
+  const applyAdvanceCut = () => {
+    if (!advanceCutTarget) {
+      setNotice(
+        "Playhead phải nằm bên trong một clip (không ở mép đầu/cuối clip) để cắt.",
+      );
+      return;
+    }
+    const { targetClip, splitFrame, leftFrames, rightFrames } =
+      advanceCutTarget;
+    const deleteLeft = advanceDeleteLeft;
+    const deleteRight = !advanceDeleteLeft && advanceDeleteRight;
+    const applyAll = advanceApplyAll;
+
+    const nextItems: JoinSplitTimelineClipItem[] = [];
+    let nextActiveClipId: string | null = activeClipId;
+    let cumulativeMagnetTime = 0;
+    let targetNewStart = targetClip.start;
+    let targetKeptDuration = targetClip.duration;
+    let affectedCount = 0;
+    let skippedCount = 0;
+
+    const pushItem = (
+      item: JoinSplitTimelineClipItem,
+      frameRate: number,
+      isTargetKept = false,
+    ) => {
+      if (isTargetKept) {
+        targetNewStart = magnetEnabled
+          ? cumulativeMagnetTime
+          : (item.offsetSeconds ?? targetClip.start);
+        targetKeptDuration =
+          (item.endFrame - item.startFrame + 1) / Math.max(0.001, frameRate);
+      }
+      nextItems.push(item);
+      cumulativeMagnetTime +=
+        (item.endFrame - item.startFrame + 1) / Math.max(0.001, frameRate);
+    };
+
+    for (const clip of timelineClipItems) {
+      const resolved = timelineClips.find((c) => c.clipId === clip.id);
+      if (!resolved) {
+        nextItems.push(clip);
+        continue;
+      }
+
+      const isTarget = clip.id === targetClip.clipId;
+      if (!applyAll && !isTarget) {
+        pushItem(
+          !magnetEnabled
+            ? {
+                ...clip,
+                offsetSeconds:
+                  typeof clip.offsetSeconds === "number"
+                    ? clip.offsetSeconds
+                    : resolved.start,
+              }
+            : clip,
+          resolved.source.frameRate,
+        );
+        continue;
+      }
+
+      const totalFrames = resolved.endFrame - resolved.startFrame + 1;
+      if (deleteLeft) {
+        if (totalFrames <= leftFrames) {
+          skippedCount += 1;
+          pushItem(
+            !magnetEnabled
+              ? { ...clip, offsetSeconds: resolved.start }
+              : clip,
+            resolved.source.frameRate,
+            isTarget,
+          );
+          continue;
+        }
+        const newStartFrame = resolved.startFrame + leftFrames;
+        const trimmedSeconds = leftFrames / resolved.source.frameRate;
+        const keptItem: JoinSplitTimelineClipItem = {
+          id: clip.id,
+          sourceId: clip.sourceId,
+          startFrame: newStartFrame,
+          endFrame: resolved.endFrame,
+          offsetSeconds: !magnetEnabled
+            ? resolved.start + trimmedSeconds
+            : undefined,
+        };
+        pushItem(keptItem, resolved.source.frameRate, isTarget);
+        affectedCount += 1;
+        if (isTarget) {
+          nextActiveClipId = keptItem.id;
+        }
+      } else if (deleteRight) {
+        if (totalFrames <= rightFrames) {
+          skippedCount += 1;
+          pushItem(
+            !magnetEnabled
+              ? { ...clip, offsetSeconds: resolved.start }
+              : clip,
+            resolved.source.frameRate,
+            isTarget,
+          );
+          continue;
+        }
+        const newEndFrame = resolved.endFrame - rightFrames;
+        const keptItem: JoinSplitTimelineClipItem = {
+          id: clip.id,
+          sourceId: clip.sourceId,
+          startFrame: resolved.startFrame,
+          endFrame: newEndFrame,
+          offsetSeconds: !magnetEnabled ? resolved.start : undefined,
+        };
+        pushItem(keptItem, resolved.source.frameRate, isTarget);
+        affectedCount += 1;
+        if (isTarget) {
+          nextActiveClipId = keptItem.id;
+        }
+      } else {
+        // Neither delete left nor delete right checked -> split at leftFrames offset
+        if (totalFrames <= leftFrames) {
+          skippedCount += 1;
+          pushItem(
+            !magnetEnabled
+              ? { ...clip, offsetSeconds: resolved.start }
+              : clip,
+            resolved.source.frameRate,
+            isTarget,
+          );
+          continue;
+        }
+        const clipSplitFrame = isTarget
+          ? splitFrame
+          : resolved.startFrame + leftFrames - 1;
+        const firstPiece: JoinSplitTimelineClipItem = {
+          id: clip.id,
+          sourceId: clip.sourceId,
+          startFrame: resolved.startFrame,
+          endFrame: clipSplitFrame,
+          offsetSeconds: !magnetEnabled ? resolved.start : undefined,
+        };
+        const splitOffset =
+          (clipSplitFrame - resolved.startFrame + 1) /
+          resolved.source.frameRate;
+        const secondPiece: JoinSplitTimelineClipItem = {
+          id: crypto.randomUUID(),
+          sourceId: clip.sourceId,
+          startFrame: clipSplitFrame + 1,
+          endFrame: resolved.endFrame,
+          offsetSeconds: !magnetEnabled
+            ? resolved.start + splitOffset
+            : undefined,
+        };
+        pushItem(firstPiece, resolved.source.frameRate);
+        pushItem(secondPiece, resolved.source.frameRate, isTarget);
+        affectedCount += 1;
+        if (isTarget) {
+          nextActiveClipId = secondPiece.id;
+        }
+      }
+    }
+
+    setTimelineClipItems(nextItems);
+    if (nextActiveClipId) setActiveClipId(nextActiveClipId);
+    if (deleteLeft) {
+      setPlayhead(Math.max(0, targetNewStart));
+    } else if (deleteRight) {
+      setPlayhead(
+        Math.max(0, targetNewStart + Math.max(0, targetKeptDuration - 1e-4)),
+      );
+    }
+    setAdvanceCutOpen(false);
+    setError(null);
+
+    const actionLabel = deleteLeft
+      ? `cắt và xóa ${leftFrames} frames bên trái`
+      : deleteRight
+        ? `cắt và xóa ${rightFrames} frames bên phải`
+        : `cắt đôi tại ${leftFrames} frames`;
+    const skippedNote =
+      skippedCount > 0 ? ` (bỏ qua ${skippedCount} clip quá ngắn)` : "";
+    setNotice(
+      applyAll
+        ? `Đã ${actionLabel} cho ${affectedCount} clip trên timeline${skippedNote}.`
+        : `Đã ${actionLabel} của clip "${targetClip.source.fileName}".`,
+    );
+  };
+
   const addSplitMarker = () => {
     if (!timelineClips.length) return;
     const marker = snapPlayheadTime(playhead);
@@ -2283,6 +2506,11 @@ export default function JoinSplitVideoPage() {
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && advanceCutOpen) {
+        event.preventDefault();
+        setAdvanceCutOpen(false);
+        return;
+      }
       const target = event.target;
       const isSplitMarkerButton =
         target instanceof HTMLElement &&
@@ -2364,7 +2592,13 @@ export default function JoinSplitVideoPage() {
         !event.altKey
       ) {
         event.preventDefault();
-        splitClipAtPlayhead();
+        if (event.shiftKey) {
+          if (timelineClips.length > 0) {
+            setAdvanceCutOpen((open) => !open);
+          }
+        } else {
+          splitClipAtPlayhead();
+        }
       } else if (event.key.toLowerCase() === "z" && event.shiftKey) {
         event.preventDefault();
         fitTimeline();
@@ -2385,6 +2619,7 @@ export default function JoinSplitVideoPage() {
   }, [
     activeClipId,
     activeSourceId,
+    advanceCutOpen,
     currentFrame,
     deleteQueueRange,
     fitTimeline,
@@ -3380,6 +3615,16 @@ export default function JoinSplitVideoPage() {
               >
                 <Scissors className="h-3 w-3" />
                 Cắt clip (C)
+              </button>
+              <button
+                type="button"
+                onClick={() => setAdvanceCutOpen(true)}
+                disabled={!timelineClips.length}
+                title="Mở bảng tùy chọn cắt nâng cao (Shift + C)"
+                className="inline-flex items-center gap-1 rounded border border-amber-400/60 bg-amber-500/15 px-2.5 py-1 text-[11px] font-bold text-amber-200 hover:bg-amber-500/25 disabled:opacity-40"
+              >
+                <Scissors className="h-3 w-3" />
+                Advance cut clip (Shift + C)
               </button>
               <button
                 type="button"
@@ -4391,6 +4636,181 @@ export default function JoinSplitVideoPage() {
             </div>,
             queuePanelHost,
           )}
+        {advanceCutOpen && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Advance cut clip"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-[1px]"
+            onClick={() => setAdvanceCutOpen(false)}
+          >
+            <div
+              className="w-full max-w-md space-y-4 rounded-2xl border border-slate-700 bg-slate-900 p-5 text-slate-100 shadow-2xl"
+              onClick={(event) => event.stopPropagation()}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Scissors className="h-4 w-4 text-amber-400" />
+                  <h3 className="text-sm font-bold text-white">
+                    Advance cut clip
+                  </h3>
+                  <span className="rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
+                    Shift + C
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setAdvanceCutOpen(false)}
+                  aria-label="Đóng Advance cut clip"
+                  className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              {advanceCutTarget ? (
+                <div className="space-y-1 rounded-xl border border-slate-800 bg-slate-950/70 p-3 text-xs">
+                  <div className="truncate font-medium text-cyan-300">
+                    Clip: {advanceCutTarget.targetClip.source.fileName}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-300">
+                    <span>
+                      Frame cắt:{" "}
+                      <strong className="font-mono text-white">
+                        {advanceCutTarget.splitFrame}
+                      </strong>
+                    </span>
+                    <span>
+                      Trái:{" "}
+                      <strong className="font-mono text-amber-300">
+                        {advanceCutTarget.leftFrames} frames
+                      </strong>{" "}
+                      (
+                      {formatTime(
+                        advanceCutTarget.leftFrames /
+                          advanceCutTarget.targetClip.source.frameRate,
+                      )}
+                      )
+                    </span>
+                    <span>
+                      Phải:{" "}
+                      <strong className="font-mono text-emerald-300">
+                        {advanceCutTarget.rightFrames} frames
+                      </strong>{" "}
+                      (
+                      {formatTime(
+                        advanceCutTarget.rightFrames /
+                          advanceCutTarget.targetClip.source.frameRate,
+                      )}
+                      )
+                    </span>
+                  </div>
+                </div>
+              ) : (
+                <div className="rounded-xl border border-amber-500/30 bg-amber-950/30 p-3 text-xs text-amber-200">
+                  Playhead phải nằm bên trong một clip (không ở mép đầu/cuối
+                  clip) để cắt.
+                </div>
+              )}
+
+              <div className="space-y-2.5">
+                <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-slate-800 bg-slate-950/40 p-2.5 hover:border-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={advanceDeleteLeft}
+                    onChange={(event) => {
+                      const checked = event.target.checked;
+                      setAdvanceDeleteLeft(checked);
+                      if (checked) setAdvanceDeleteRight(false);
+                    }}
+                    className="mt-0.5 accent-amber-400"
+                  />
+                  <div>
+                    <div className="text-xs font-semibold text-white">
+                      Delete left cut
+                    </div>
+                    <p className="text-[11px] text-slate-400">
+                      Cắt clip thành 2 tại playhead và xóa phần bên trái
+                      {advanceCutTarget
+                        ? ` (${advanceCutTarget.leftFrames} frames)`
+                        : ""}
+                      .
+                    </p>
+                  </div>
+                </label>
+
+                <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-slate-800 bg-slate-950/40 p-2.5 hover:border-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={advanceDeleteRight}
+                    onChange={(event) => {
+                      const checked = event.target.checked;
+                      setAdvanceDeleteRight(checked);
+                      if (checked) setAdvanceDeleteLeft(false);
+                    }}
+                    className="mt-0.5 accent-amber-400"
+                  />
+                  <div>
+                    <div className="text-xs font-semibold text-white">
+                      Delete right cut
+                    </div>
+                    <p className="text-[11px] text-slate-400">
+                      Cắt clip thành 2 tại playhead và xóa phần bên phải
+                      {advanceCutTarget
+                        ? ` (${advanceCutTarget.rightFrames} frames)`
+                        : ""}
+                      .
+                    </p>
+                  </div>
+                </label>
+
+                <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-slate-800 bg-slate-950/40 p-2.5 hover:border-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={advanceApplyAll}
+                    onChange={(event) =>
+                      setAdvanceApplyAll(event.target.checked)
+                    }
+                    className="mt-0.5 accent-cyan-400"
+                  />
+                  <div>
+                    <div className="text-xs font-semibold text-white">
+                      Apply All clips ({timelineClips.length} clips)
+                    </div>
+                    <p className="text-[11px] text-slate-400">
+                      {advanceCutTarget
+                        ? advanceDeleteLeft
+                          ? `Áp dụng cắt bỏ ${advanceCutTarget.leftFrames} frames bên trái cho tất cả clip trên timeline.`
+                          : advanceDeleteRight
+                            ? `Áp dụng cắt bỏ ${advanceCutTarget.rightFrames} frames bên phải cho tất cả clip trên timeline.`
+                            : `Áp dụng cắt đôi tại vị trí ${advanceCutTarget.leftFrames} frames từ đầu cho tất cả clip trên timeline.`
+                        : "Áp dụng số frames cắt tương ứng cho toàn bộ clip trên timeline."}
+                    </p>
+                  </div>
+                </label>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 border-t border-slate-800 pt-3">
+                <button
+                  type="button"
+                  onClick={() => setAdvanceCutOpen(false)}
+                  className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs font-semibold text-slate-300 hover:bg-slate-800 hover:text-white"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="button"
+                  disabled={!advanceCutTarget}
+                  onClick={applyAdvanceCut}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-amber-400 px-4 py-1.5 text-xs font-bold text-slate-950 hover:bg-amber-300 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <Scissors className="h-3.5 w-3.5" />
+                  Cut
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </section>
     </div>
   );

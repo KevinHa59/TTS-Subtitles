@@ -13,20 +13,26 @@ export interface VoiceDefinition {
   style?: string;
 }
 
-export const DEFAULT_MODEL = "local:hoaimy-vietnamese-vi-medium-ljkjhi";
+export const DEFAULT_MODEL = "local:hoaimy";
 export const CSA_VOICE_MODEL_ID = "local:vi_VN-csa-voice-piper-v3-medium";
 
 // Mapping from local model ID to corresponding .onnx file(s) in /models directory
 export const LOCAL_MODEL_FILES: Record<string, string | string[]> = {
-  "local:hoaimy-vietnamese-vi-medium-ljkjhi":
-    "hoaimy-vietnamese-vi-medium-ljkjhi.onnx",
-  "local:hoaimy-vietnamese-vi-congchualong":
-    "hoaimy-vietnamese-vi-congchualong.onnx",
-  "local:hoaimy-vietnamese-vi-nmh19xx": "hoaimy-vietnamese-vi-nmh19xx.onnx",
+  "local:hoaimy": "hoaimy.onnx",
+  "local:namminh": "namminh.onnx",
   "local:banmai": "banmai.onnx",
   "local:thanh-nien-tu-tin-vietnamese-vi-medium":
     "thanh-nien-tu-tin-vietnamese-vi-medium.onnx",
   "local:vietthao3886": "viet-thao-vietnamese-vi-medium.onnx.json",
+  "local:bongcuc": "bongcuc.onnx",
+  "local:diemdam": "diemdam.onnx",
+  "local:honghanh": "honghanh.onnx",
+  "local:ngochuyen2": "ngochuyen2.onnx",
+  "local:taian": "taian.onnx",
+  "local:tieu": "tieu.onnx",
+  "local:totram": "totram.onnx",
+  "local:tramvang": "tramvang.onnx",
+  "local:TV12": "TV12.onnx",
   "local:huyenngoc-vietnamese-vi-medium-ljkjhi": [
     "huyenngoc-vietnamese-vi-medium-ljkjhi.onnx",
     "voices_huyenngoc.onnx",
@@ -72,38 +78,26 @@ export const LOCAL_MODEL_FILES: Record<string, string | string[]> = {
 
 export const AVAILABLE_MODELS: VoiceDefinition[] = [
   {
-    id: DEFAULT_MODEL,
-    modelId: DEFAULT_MODEL,
+    id: "local:hoaimy",
+    modelId: "local:hoaimy",
     name: "Hoài My (Khuyên Dùng)",
-    tag: "Nữ · Miền Bắc · Chuẩn & Truyền cảm (Offline)",
+    tag: "Nữ · Miền Nam · Chuẩn & Truyền cảm (Offline)",
     gender: "female",
     description:
       "Giọng đọc nữ tự nhiên, tròn vành rõ chữ, âm sắc ấm áp và biểu cảm tự nhiên.",
     sampleText:
-      "Xin chào, tôi là Hoài My. Rất hân hạnh được đồng hành cùng bạn với công nghệ Piper TTS.",
+      "Xin chào, tôi là Hoài My. Rất hân hạnh được đồng hành cùng bạn với công nghệ.",
     recommended: true,
   },
   {
-    id: "local:hoaimy-vietnamese-vi-congchualong",
-    modelId: "local:hoaimy-vietnamese-vi-congchualong",
-    name: "Hoài My (Phiên bản Dịu êm)",
-    tag: "Nữ · Miền Bắc · Thanh thoát, dịu dàng (Offline)",
-    gender: "female",
+    id: "local:namminh",
+    modelId: "local:namminh",
+    name: "Nam Minh",
+    tag: "Nam · Miền Nam · Thanh thoát, dịu dàng (Offline)",
+    gender: "male",
     description:
       "Phong cách nhẹ nhàng, thư giãn, rất hợp với nội dung tản văn hoặc hướng dẫn thiền.",
     sampleText: "Chào bạn, chúc bạn một buổi tối thật bình yên và thư thái.",
-    recommended: false,
-  },
-  {
-    id: "local:hoaimy-vietnamese-vi-nmh19xx",
-    modelId: "local:hoaimy-vietnamese-vi-nmh19xx",
-    name: "Hoài My (Phiên bản Podcast)",
-    tag: "Nữ · Miền Bắc · Trầm ấm, sâu lắng (Offline)",
-    gender: "female",
-    description:
-      "Tông giọng đầm và ấm, phù hợp đọc sách nói, tâm sự hoặc bản tin radio.",
-    sampleText:
-      "Chào mừng quý thính giả đang lắng nghe chương trình radio đêm muộn.",
     recommended: false,
   },
   {
@@ -139,6 +133,102 @@ export const AVAILABLE_MODELS: VoiceDefinition[] = [
     description: "Âm sắc miền Nam tự nhiên, gần gũi, cuốn hút người nghe.",
     sampleText:
       "Xin kính chào quý vị và các bạn đã quay trở lại với chương trình ngày hôm nay.",
+    recommended: false,
+  },
+  {
+    id: "local:bongcuc",
+    modelId: "local:bongcuc",
+    name: "Bông Cúc",
+    tag: "Nữ · Miền Nam · Dịu dàng, ấm áp (Offline)",
+    gender: "female",
+    description:
+      "Chất giọng mềm mại và gần gũi, phù hợp với truyện ngắn, podcast tâm sự và nội dung thư giãn.",
+    sampleText:
+      "Mỗi ngày trôi qua đều mang đến những niềm vui nhỏ bé, chỉ cần bạn dành thời gian để cảm nhận.",
+    recommended: false,
+  },
+  {
+    id: "local:diemdam",
+    modelId: "local:diemdam",
+    name: "Điềm Đạm",
+    tag: "Nam · Trung tính · Trầm ổn, chậm rãi (Offline)",
+    gender: "male",
+    description:
+      "Giọng đọc điềm tĩnh và đáng tin cậy, thích hợp cho sách nói, bài giảng và nội dung giáo dục.",
+    sampleText:
+      "Sự kiên trì không tạo ra kết quả ngay lập tức, nhưng nó luôn để lại giá trị theo thời gian.",
+    recommended: false,
+  },
+  {
+    id: "local:honghanh",
+    modelId: "local:honghanh",
+    name: "Hồng Hạnh",
+    tag: "Nữ · Miền Nam · Ngọt ngào, truyền cảm (Offline)",
+    gender: "female",
+    description:
+      "Âm sắc trong trẻo và giàu cảm xúc, phù hợp với truyện kể, video cảm hứng và nội dung đời sống.",
+    sampleText:
+      "Có những khoảnh khắc rất bình thường nhưng lại trở thành ký ức đẹp nhất trong cuộc đời.",
+    recommended: false,
+  },
+  {
+    id: "local:taian",
+    modelId: "local:taian",
+    name: "Tài An",
+    tag: "Nam · Miền Nam · Mạnh mẽ, tự tin (Offline)",
+    gender: "male",
+    description:
+      "Chất giọng nam rõ ràng và dứt khoát, phù hợp với thuyết minh, quảng cáo và giới thiệu sản phẩm.",
+    sampleText:
+      "Chào mừng bạn đến với chương trình hôm nay, nơi chúng ta cùng khám phá những ý tưởng mới mẻ.",
+    recommended: true,
+  },
+  {
+    id: "local:tieu",
+    modelId: "local:tieu",
+    name: "Tiểu",
+    tag: "Nữ · Trẻ trung · Tươi sáng, năng động (Offline)",
+    gender: "female",
+    description:
+      "Giọng đọc linh hoạt và trẻ trung, phù hợp với video ngắn, nội dung mạng xã hội và giải trí.",
+    sampleText:
+      "Đừng quên dành vài phút mỗi ngày để làm điều mình yêu thích nhé.",
+    recommended: false,
+  },
+  {
+    id: "local:totram",
+    modelId: "local:totram",
+    name: "Tố Trâm",
+    tag: "Nữ · Miền Nam · Ấm áp, truyền cảm (Offline)",
+    gender: "female",
+    description:
+      "Âm sắc nữ tính và nhẹ nhàng, phù hợp với truyện kể, thiền định và nội dung truyền cảm hứng.",
+    sampleText:
+      "Hãy hít một hơi thật sâu và cho bản thân vài phút nghỉ ngơi giữa nhịp sống bận rộn.",
+    recommended: true,
+  },
+  {
+    id: "local:tramvang",
+    modelId: "local:tramvang",
+    name: "Trầm Vang",
+    tag: "Nam · Trầm ấm · Chững chạc, chuyên nghiệp (Offline)",
+    gender: "male",
+    description:
+      "Giọng nam có chiều sâu, phù hợp với phim tài liệu, thuyết minh và nội dung doanh nghiệp.",
+    sampleText:
+      "Mỗi thành công lớn đều được xây dựng từ những bước tiến nhỏ nhưng bền bỉ.",
+    recommended: true,
+  },
+  {
+    id: "local:TV12",
+    modelId: "local:TV12",
+    name: "TV12",
+    tag: "Nữ · Trung tính · Rõ ràng, linh hoạt (Offline)",
+    gender: "female",
+    description:
+      "Giọng đa dụng với khả năng thể hiện nhiều phong cách nội dung khác nhau.",
+    sampleText:
+      "Cảm ơn bạn đã theo dõi nội dung ngày hôm nay và hẹn gặp lại trong những tập tiếp theo.",
     recommended: false,
   },
   {
@@ -218,6 +308,18 @@ export const AVAILABLE_MODELS: VoiceDefinition[] = [
     description: "Âm sắc miền Bắc trong trẻo, biểu cảm ngọt ngào.",
     sampleText:
       "Xin kính chào quý vị và các bạn đã quay trở lại với chương trình ngày hôm nay.",
+    recommended: false,
+  },
+  {
+    id: "local:ngochuyen2",
+    modelId: "local:ngochuyen2",
+    name: "Ngọc Huyền 2",
+    tag: "Nữ · Miền Nam · Rõ ràng, tự nhiên (Offline)",
+    gender: "female",
+    description:
+      "Giọng đọc cân bằng giữa cảm xúc và độ rõ nét, thích hợp cho video thuyết minh và đào tạo.",
+    sampleText:
+      "Hôm nay chúng ta sẽ cùng tìm hiểu những nguyên tắc đơn giản giúp làm việc hiệu quả hơn.",
     recommended: false,
   },
   {
