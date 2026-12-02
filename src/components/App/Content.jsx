@@ -293,6 +293,8 @@ export default function Content({
       {activeTab === "voice-clone" && (
         <div className="flex-1 min-h-0 w-full overflow-hidden flex flex-col">
           <VoiceClonePage
+            voices={voices}
+            selectedVoice={selectedVoice}
             onVoiceInstalled={() => loadVoices()}
             onOpenSetup={() => setShowSetupModal(true)}
           />

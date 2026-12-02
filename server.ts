@@ -62,12 +62,15 @@ import {
   prepareOfflineDataset,
   DatasetPreparationProgress,
   DatasetChunkStatus,
+  type DatasetInfo,
+  type GeneratedTtsDatasetClip,
   listDatasets,
   getDataset,
   updateDatasetClip,
   updateDatasetMetadata,
   deleteDataset,
   createDatasetZip,
+  saveGeneratedTtsDataset,
   mergeDatasetZips,
   getAvailableWhisperModels,
 } from "./datasetManager";
@@ -211,6 +214,23 @@ interface DatasetPreparationJob {
 }
 
 const datasetPreparationJobs = new Map<string, DatasetPreparationJob>();
+
+interface TextToSpeechDatasetJob {
+  id: string;
+  status: "processing" | "completed" | "failed";
+  progressPercent: number;
+  completedClips: number;
+  totalClips: number;
+  message: string;
+  dataset?: Pick<
+    DatasetInfo,
+    "id" | "voiceName" | "totalClips" | "totalDurationSec"
+  >;
+  error?: string;
+  updatedAt: number;
+}
+
+const textToSpeechDatasetJobs = new Map<string, TextToSpeechDatasetJob>();
 const MAX_DATASET_UPLOAD_BYTES = 4 * 1024 * 1024 * 1024;
 
 // PID file for Windows Stop-App.bat process tracking
@@ -4793,17 +4813,87 @@ app.get("/api/voices", (req: Request, res: Response) => {
   });
 });
 
+interface SpeechSynthesisOptions {
+  text: string;
+  model?: string;
+  speakerId?: number;
+  speed?: number;
+  sentenceSilence?: number;
+  noiseScale?: number;
+  noiseWScale?: number;
+  format?: string;
+  clean?: boolean;
+  normalizeNumbers?: boolean;
+  customReplacements?: { from: string; to: string }[];
+  lang?: string;
+}
+
+async function synthesizeSpeech(options: SpeechSynthesisOptions) {
+  const {
+    text,
+    model = DEFAULT_MODEL,
+    speakerId,
+    speed = 1.0,
+    sentenceSilence = 0.2,
+    noiseScale = 0.667,
+    noiseWScale = 0.8,
+    format = "mp3",
+    clean = false,
+  } = options;
+  const cleanedText = normalizeVietnameseText(text, {
+    normalizeNumbers: options.normalizeNumbers !== false,
+    customReplacements: options.customReplacements,
+  });
+  const tts = await getOrLoadModel(model);
+  const synthesisText = applyVietnameseRPronunciation(
+    cleanedText,
+    model,
+    tts.getConfig().espeakVoice,
+  );
+  const numSpeed = Math.max(0.5, Math.min(2.0, Number(speed) || 1.0));
+  const outputFormat = format === "wav" ? "wav" : "mp3";
+  const startTime = Date.now();
+  const synthResult = await tts.synthesize(synthesisText, {
+    lengthScale: 1.0 / numSpeed,
+    speakerId,
+    sentenceSilence: Math.max(
+      0.0,
+      Math.min(2.0, Number(sentenceSilence) || 0.2),
+    ),
+    noiseScale: Math.max(0.1, Math.min(1.5, Number(noiseScale) || 0.667)),
+    noiseWScale: Math.max(0.1, Math.min(1.5, Number(noiseWScale) || 0.8)),
+    outputFormat: clean ? "wav" : outputFormat,
+    lang: options.lang,
+  });
+
+  let audio = synthResult.audio as Buffer;
+  let sampleRate = synthResult.sampleRate || 22050;
+  if (clean) {
+    const cleanResult = await cleanF5TtsAudio(
+      audio,
+      cleanedText,
+      outputFormat,
+      resolveFfmpegPath(),
+    );
+    audio = cleanResult.audio;
+    sampleRate = cleanResult.sampleRate;
+  }
+  return {
+    audio,
+    sampleRate,
+    format: outputFormat,
+    mimeType: outputFormat === "mp3" ? "audio/mpeg" : "audio/wav",
+    elapsedMs: Date.now() - startTime,
+    textLength: text.trim().length,
+    modelUsed: model,
+  };
+}
+
 app.post("/api/tts", async (req: Request, res: Response) => {
   try {
     const {
       text,
       model = DEFAULT_MODEL,
-      speakerId,
-      speed = 1.0,
-      sentenceSilence = 0.2,
-      noiseScale = 0.667,
-      noiseWScale = 0.8,
-      format = "mp3",
       clean = false,
     } = req.body;
 
@@ -4821,61 +4911,23 @@ app.post("/api/tts", async (req: Request, res: Response) => {
       });
     }
 
-    const cleanedText = normalizeVietnameseText(text, {
-      normalizeNumbers: req.body.normalizeNumbers !== false,
-      customReplacements: req.body.customReplacements,
-    });
-    const tts = await getOrLoadModel(model);
-    const synthesisText = applyVietnameseRPronunciation(
-      cleanedText,
+    const result = await synthesizeSpeech({
+      ...req.body,
+      text,
       model,
-      tts.getConfig().espeakVoice,
-    );
-
-    const numSpeed = Math.max(0.5, Math.min(2.0, Number(speed) || 1.0));
-    const lengthScale = 1.0 / numSpeed;
-    const outputFormat = format === "wav" ? "wav" : "mp3";
-    const synthesisFormat = clean ? "wav" : outputFormat;
-
-    const startTime = Date.now();
-    const synthResult = await tts.synthesize(synthesisText, {
-      lengthScale,
-      speakerId,
-      sentenceSilence: Math.max(
-        0.0,
-        Math.min(2.0, Number(sentenceSilence) || 0.2),
-      ),
-      noiseScale: Math.max(0.1, Math.min(1.5, Number(noiseScale) || 0.667)),
-      noiseWScale: Math.max(0.1, Math.min(1.5, Number(noiseWScale) || 0.8)),
-      outputFormat: synthesisFormat,
+      clean,
       lang: typeof req.body.lang === "string" ? req.body.lang : undefined,
     });
-
-    let audioBuffer = synthResult.audio as Buffer;
-    let sampleRate = synthResult.sampleRate || 22050;
-    if (clean) {
-      const cleanResult = await cleanF5TtsAudio(
-        audioBuffer,
-        cleanedText,
-        outputFormat,
-        resolveFfmpegPath(),
-      );
-      audioBuffer = cleanResult.audio;
-      sampleRate = cleanResult.sampleRate;
-    }
-    const elapsedMs = Date.now() - startTime;
-    const mimeType = outputFormat === "mp3" ? "audio/mpeg" : "audio/wav";
-
     res.json({
       success: true,
-      audioBase64: audioBuffer.toString("base64"),
-      mimeType,
-      sampleRate,
-      format: outputFormat,
-      sizeBytes: audioBuffer.length,
-      elapsedMs,
-      textLength: text.trim().length,
-      modelUsed: model,
+      audioBase64: result.audio.toString("base64"),
+      mimeType: result.mimeType,
+      sampleRate: result.sampleRate,
+      format: result.format,
+      sizeBytes: result.audio.length,
+      elapsedMs: result.elapsedMs,
+      textLength: result.textLength,
+      modelUsed: result.modelUsed,
     });
   } catch (error: any) {
     console.error("[PiperTTS] Synthesis error:", error);
@@ -4883,6 +4935,185 @@ app.post("/api/tts", async (req: Request, res: Response) => {
       error: error?.message || "Có lỗi xảy ra khi tạo giọng nói.",
     });
   }
+});
+
+function getPublicTextToSpeechDatasetJob(job: TextToSpeechDatasetJob) {
+  const { updatedAt: _updatedAt, ...publicJob } = job;
+  return publicJob;
+}
+
+function startTextToSpeechDatasetJob(options: {
+  segments: string[];
+  model: string;
+  speakerId?: number;
+  voiceName: string;
+  speed: number;
+  clean: boolean;
+}): TextToSpeechDatasetJob {
+  const now = Date.now();
+  for (const [id, job] of textToSpeechDatasetJobs) {
+    if (job.status !== "processing" && now - job.updatedAt > 30 * 60 * 1000) {
+      textToSpeechDatasetJobs.delete(id);
+    }
+  }
+
+  const job: TextToSpeechDatasetJob = {
+    id: randomUUID(),
+    status: "processing",
+    progressPercent: 0,
+    completedClips: 0,
+    totalClips: options.segments.length,
+    message: "Đang chuẩn bị tạo dataset...",
+    updatedAt: now,
+  };
+  textToSpeechDatasetJobs.set(job.id, job);
+
+  void (async () => {
+    let tempDir: string | undefined;
+    try {
+      tempDir = fs.mkdtempSync(
+        path.join(os.tmpdir(), "tts-dataset-generation-"),
+      );
+      const generatedClips: GeneratedTtsDatasetClip[] = [];
+      for (let index = 0; index < options.segments.length; index += 1) {
+        const clipName = `clip_${String(index + 1).padStart(4, "0")}`;
+        job.message = `Đang tạo ${clipName} (${index + 1}/${options.segments.length})...`;
+        job.updatedAt = Date.now();
+        const result = await synthesizeSpeech({
+          text: options.segments[index],
+          model: options.model,
+          speakerId: options.speakerId,
+          speed: options.speed,
+          format: "wav",
+          clean: options.clean,
+        });
+        const sourcePath = path.join(tempDir, `${clipName}-source.wav`);
+        const normalizedPath = path.join(tempDir, `${clipName}.wav`);
+        fs.writeFileSync(sourcePath, result.audio);
+        const ffmpegResult = await runChildProcess(
+          resolveFfmpegPath(),
+          [
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-y",
+            "-i",
+            sourcePath,
+            "-ar",
+            "22050",
+            "-ac",
+            "1",
+            "-c:a",
+            "pcm_s16le",
+            normalizedPath,
+          ],
+          {},
+        );
+        if (ffmpegResult.exitCode !== 0) {
+          throw new Error(
+            `Không thể chuẩn hóa audio ${clipName}: ${ffmpegResult.stderr.trim().slice(-1000)}`,
+          );
+        }
+        generatedClips.push({
+          text: options.segments[index],
+          wavPath: normalizedPath,
+        });
+        job.completedClips = index + 1;
+        job.progressPercent = Math.min(
+          99,
+          Math.round((job.completedClips / job.totalClips) * 100),
+        );
+        job.updatedAt = Date.now();
+      }
+
+      job.message = "Đang đóng gói dataset ZIP...";
+      job.updatedAt = Date.now();
+      const dataset = saveGeneratedTtsDataset(
+        options.voiceName,
+        generatedClips,
+      );
+      job.dataset = {
+        id: dataset.id,
+        voiceName: dataset.voiceName,
+        totalClips: dataset.totalClips,
+        totalDurationSec: dataset.totalDurationSec,
+      };
+      job.status = "completed";
+      job.progressPercent = 100;
+      job.message = "Dataset đã tạo xong.";
+    } catch (error) {
+      job.status = "failed";
+      job.error = error instanceof Error ? error.message : String(error);
+      job.message = "Không thể tạo dataset.";
+      console.error(`[Dataset TTS] Job ${job.id} failed:`, error);
+    } finally {
+      if (tempDir) fs.rmSync(tempDir, { recursive: true, force: true });
+      job.updatedAt = Date.now();
+    }
+  })();
+
+  return job;
+}
+
+app.post("/api/dataset/tts", (req: Request, res: Response) => {
+  const {
+    segments,
+    model,
+    speakerId,
+    voiceName,
+    speed = 1,
+    clean = false,
+  } = req.body || {};
+  if (
+    !Array.isArray(segments) ||
+    segments.length === 0 ||
+    segments.some(
+      (segment) =>
+        typeof segment !== "string" ||
+        segment.trim().length === 0 ||
+        segment.length > 5000,
+    )
+  ) {
+    return res.status(400).json({
+      error: "Dataset cần có các đoạn văn bản hợp lệ (tối đa 5,000 ký tự mỗi đoạn).",
+    });
+  }
+  if (typeof model !== "string" || model.trim().length === 0) {
+    return res.status(400).json({ error: "Vui lòng chọn giọng đọc." });
+  }
+  if (typeof clean !== "boolean") {
+    return res.status(400).json({ error: "Trường clean phải có kiểu boolean." });
+  }
+  if (clean && getF5TtsState().worker.status !== "running") {
+    return res.status(409).json({
+      error: "F5 TTS worker chưa chạy. Hãy bật F5 TTS trong thanh điều hướng trước.",
+    });
+  }
+  if (
+    typeof speed !== "number" ||
+    !Number.isFinite(speed) ||
+    (speakerId !== undefined && typeof speakerId !== "number")
+  ) {
+    return res.status(400).json({ error: "Thông tin giọng đọc không hợp lệ." });
+  }
+
+  const job = startTextToSpeechDatasetJob({
+    segments: segments.map((segment: string) => segment.trim()),
+    model: model.trim(),
+    speakerId,
+    voiceName: typeof voiceName === "string" ? voiceName : model,
+    speed,
+    clean,
+  });
+  res.status(202).json({ success: true, job: getPublicTextToSpeechDatasetJob(job) });
+});
+
+app.get("/api/dataset/tts/:jobId", (req: Request, res: Response) => {
+  const job = textToSpeechDatasetJobs.get(req.params.jobId);
+  if (!job) {
+    return res.status(404).json({ error: "Không tìm thấy tác vụ tạo dataset." });
+  }
+  res.json({ success: true, job: getPublicTextToSpeechDatasetJob(job) });
 });
 
 app.post("/api/tts/download", async (req: Request, res: Response) => {

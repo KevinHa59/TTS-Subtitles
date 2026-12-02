@@ -913,6 +913,82 @@ export async function prepareOfflineDataset(
 }
 
 
+export interface GeneratedTtsDatasetClip {
+  text: string;
+  wavPath: string;
+}
+
+export function saveGeneratedTtsDataset(
+  voiceName: string,
+  sourceClips: GeneratedTtsDatasetClip[],
+): DatasetInfo {
+  if (!Array.isArray(sourceClips) || sourceClips.length === 0) {
+    throw new Error("Dataset cần có ít nhất một đoạn audio.");
+  }
+
+  const datasetDir = fs.mkdtempSync(path.join(DATASETS_ROOT, "tts_"));
+  const datasetId = path.basename(datasetDir);
+  const wavDir = path.join(datasetDir, "wav");
+  try {
+    fs.mkdirSync(wavDir, { recursive: true });
+    const clips: DatasetClip[] = sourceClips.map((source, index) => {
+      const text = source.text
+        .replace(/[\r\n]+/g, " ")
+        .replace(/\s*\|\s*/g, ", ")
+        .replace(/\s+/g, " ")
+        .trim();
+      if (!text) throw new Error(`Đoạn ${index + 1} không có transcript.`);
+      if (!isValidPiperPcmWav(source.wavPath)) {
+        throw new Error(
+          `Audio đoạn ${index + 1} không phải WAV PCM mono 22050 Hz hợp lệ.`,
+        );
+      }
+
+      const id = `clip_${String(index + 1).padStart(4, "0")}`;
+      const filename = `${id}.wav`;
+      const destination = path.join(wavDir, filename);
+      fs.copyFileSync(source.wavPath, destination);
+      const durationMs = getPcmWavDurationMs(destination);
+      return {
+        id,
+        filename,
+        text,
+        startMs: 0,
+        endMs: durationMs,
+        durationSec: durationMs / 1000,
+      };
+    });
+
+    const info: DatasetInfo = {
+      id: datasetId,
+      voiceName: voiceName.trim() || "TTS",
+      createdAt: new Date().toISOString(),
+      originalAudioFilename: "text_to_speech",
+      whisperModelUsed: "generated_tts",
+      totalClips: clips.length,
+      totalDurationSec:
+        Math.round(clips.reduce((total, clip) => total + clip.durationSec, 0) * 10) /
+        10,
+      clips,
+    };
+    fs.writeFileSync(
+      path.join(datasetDir, "metadata.csv"),
+      clips.map((clip) => `${clip.id}|${clip.text}`).join("\n"),
+      "utf-8",
+    );
+    fs.writeFileSync(
+      path.join(datasetDir, "info.json"),
+      JSON.stringify(info, null, 2),
+      "utf-8",
+    );
+    createDatasetZip(datasetId);
+    return info;
+  } catch (error) {
+    fs.rmSync(datasetDir, { recursive: true, force: true });
+    throw error;
+  }
+}
+
 // Generate ZIP file of dataset for Google Colab upload
 export function createDatasetZip(datasetId: string): string {
   const datasetDir = path.join(DATASETS_ROOT, datasetId);
