@@ -32,7 +32,7 @@ export default function TtsMasterFieldset({
       <div>
         <h4 className="text-sm font-semibold text-white">TTS Master</h4>
         <p className="mt-1 text-xs text-slate-400">
-          Dùng Piper hoặc VieNeu Turbo và căn cue phụ đề theo timestamp.
+          Dùng Piper, VieNeu Turbo hoặc Supertonic 3 và căn cue phụ đề theo timestamp.
         </p>
       </div>
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
@@ -66,6 +66,17 @@ export default function TtsMasterFieldset({
                       </option>
                     ))}
                 </optgroup>
+                {voices.some((voice) => voice.engine === "supertonic") && (
+                  <optgroup label="Supertonic 3">
+                    {voices
+                      .filter((voice) => voice.engine === "supertonic")
+                      .map((voice) => (
+                        <option key={voice.id} value={voice.id}>
+                          {voice.name}
+                        </option>
+                      ))}
+                  </optgroup>
+                )}
               </>
             )}
           </select>

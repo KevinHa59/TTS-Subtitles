@@ -9,6 +9,7 @@ import {
   X,
 } from "lucide-react";
 import type { BgmSystemStatus } from "../types/bgm";
+import SetupVoicesSection from "./SetupVoicesSection";
 
 interface WhisperModel {
   id: string;
@@ -41,7 +42,11 @@ async function readResponse(response: Response) {
   return body;
 }
 
-export default function SetupModelDownloads() {
+export default function SetupModelDownloads({
+  onVoicesChanged,
+}: {
+  onVoicesChanged?: () => void;
+}) {
   const [whisperStatus, setWhisperStatus] = useState<WhisperStatus | null>(null);
   const [bgmStatus, setBgmStatus] = useState<BgmSystemStatus | null>(null);
   const [errors, setErrors] = useState<{ whisper: string; bgm: string }>({ whisper: "", bgm: "" });
@@ -137,6 +142,8 @@ export default function SetupModelDownloads() {
 
   return (
     <>
+      <SetupVoicesSection onVoicesChanged={onVoicesChanged} />
+
       <section className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-950/35">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 px-4 py-3">
           <div>

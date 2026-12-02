@@ -118,6 +118,20 @@ import { VideoDubbingMasterEditCoordinator } from "./videoDubbingMasterEdit";
 import { normalizeVieNeuAudioForTimeline } from "./videoDubbingAudio";
 import { vieneuWorkerPool } from "./vieneuWorkerPool";
 import {
+  cancelSupertonicDownload,
+  deleteSupertonicCore,
+  deleteSupertonicVoice,
+  getReadySupertonicVoices,
+  getSupertonicStatus,
+  isSupertonicCoreReady,
+  isSupertonicEngineLoaded,
+  isSupertonicVoiceReady,
+  startSupertonicAllDownload,
+  startSupertonicCoreDownload,
+  startSupertonicVoiceDownload,
+  synthesizeSupertonicToWavBuffer,
+} from "./supertonicManager";
+import {
   cancelCharacterCardReferenceScanJob,
   cancelSubtitleOcrInstall,
   cancelSubtitleOcrJob,
@@ -456,6 +470,9 @@ const videoDubbingMasterCoordinator = new VideoDubbingMasterCoordinator(
       if (voice?.engine === "vieneu" || voice?.id.startsWith("vieneu:")) {
         return checkVieNeuModelAvailable().available;
       }
+      if (voice?.engine === "supertonic" || model.startsWith("supertonic:")) {
+        return isSupertonicVoiceReady(model);
+      }
       return (
         Boolean(voice) ||
         scanCustomModelsOnDisk().some((item) => item.modelId === model)
@@ -755,6 +772,11 @@ function resolveLocalModelPath(modelId: string): string | null {
     const vn = checkVieNeuModelAvailable();
     return vn.fileName ? path.join(VIENEU_MODELS_DIR, vn.fileName) : null;
   }
+  if (modelId.startsWith("supertonic:")) {
+    return isSupertonicVoiceReady(modelId)
+      ? path.join(MODELS_DIR, "supertonic-3", "voice_styles", `${modelId.replace(/^supertonic:/i, "")}.json`)
+      : null;
+  }
   const cleanId = modelId.replace(/^(local:|hub:)/, "").trim();
   const localKey = `local:${cleanId}`;
 
@@ -819,6 +841,63 @@ function resolveLocalModelPath(modelId: string): string | null {
   return null;
 }
 
+async function finalizeExternalWavSynthesis(
+  tempWav: string,
+  outputFormat?: string,
+): Promise<{ audio: Buffer; sampleRate: number }> {
+  const normalizedWav = tempWav.replace(/\.wav$/, "_22050.wav");
+  try {
+    normalizeVieNeuAudioForTimeline(tempWav, normalizedWav, resolveFfmpegPath());
+  } catch (error) {
+    try {
+      fs.rmSync(tempWav, { force: true });
+      fs.rmSync(normalizedWav, { force: true });
+    } catch {}
+    throw error;
+  }
+
+  if (outputFormat === "mp3") {
+    const tempMp3 = normalizedWav.replace(/\.wav$/, ".mp3");
+    const ffmpegBin = resolveFfmpegPath();
+    const proc = await runChildProcess(
+      ffmpegBin,
+      [
+        "-y",
+        "-i",
+        normalizedWav,
+        "-codec:a",
+        "libmp3lame",
+        "-b:a",
+        "192k",
+        tempMp3,
+      ],
+      {},
+    );
+    if (proc.exitCode === 0 && fs.existsSync(tempMp3)) {
+      const mp3Buf = fs.readFileSync(tempMp3);
+      try {
+        fs.unlinkSync(tempWav);
+        fs.unlinkSync(normalizedWav);
+        fs.unlinkSync(tempMp3);
+      } catch {}
+      return {
+        audio: mp3Buf,
+        sampleRate: 22050,
+      };
+    }
+  }
+
+  const audioBuf = fs.readFileSync(normalizedWav);
+  try {
+    fs.unlinkSync(tempWav);
+    fs.unlinkSync(normalizedWav);
+  } catch {}
+  return {
+    audio: audioBuf,
+    sampleRate: 22050,
+  };
+}
+
 async function getOrLoadModel(modelId: string) {
   if (modelId.startsWith("vieneu:")) {
     return {
@@ -830,64 +909,40 @@ async function getOrLoadModel(modelId: string) {
           JOBS_DIR,
           `vn_${Date.now()}_${Math.random().toString(36).substring(2, 6)}.wav`,
         );
-        const normalizedWav = tempWav.replace(/\.wav$/, "_22050.wav");
         const speed = options.lengthScale ? 1.0 / options.lengthScale : 1.0;
         await synthesizeVieNeuVoice(modelId, text, tempWav, speed);
+        return finalizeExternalWavSynthesis(tempWav, options.outputFormat);
+      },
+    };
+  }
 
-        try {
-          normalizeVieNeuAudioForTimeline(
-            tempWav,
-            normalizedWav,
-            resolveFfmpegPath(),
-          );
-        } catch (error) {
-          try {
-            fs.rmSync(tempWav, { force: true });
-            fs.rmSync(normalizedWav, { force: true });
-          } catch {}
-          throw error;
-        }
-
-        if (options.outputFormat === "mp3") {
-          const tempMp3 = normalizedWav.replace(/\.wav$/, ".mp3");
-          const ffmpegBin = resolveFfmpegPath();
-          const proc = await runChildProcess(
-            ffmpegBin,
-            [
-              "-y",
-              "-i",
-              normalizedWav,
-              "-codec:a",
-              "libmp3lame",
-              "-b:a",
-              "192k",
-              tempMp3,
-            ],
-            {},
-          );
-          if (proc.exitCode === 0 && fs.existsSync(tempMp3)) {
-            const mp3Buf = fs.readFileSync(tempMp3);
-            try {
-              fs.unlinkSync(tempWav);
-              fs.unlinkSync(normalizedWav);
-              fs.unlinkSync(tempMp3);
-            } catch {}
-            return {
-              audio: mp3Buf,
-              sampleRate: 22050,
-            };
-          }
-        }
-
-        const audioBuf = fs.readFileSync(normalizedWav);
-        try {
-          fs.unlinkSync(tempWav);
-          fs.unlinkSync(normalizedWav);
-        } catch {}
-        return {
-          audio: audioBuf,
-          sampleRate: 22050,
-        };
+  if (modelId.startsWith("supertonic:")) {
+    if (!isSupertonicVoiceReady(modelId)) {
+      throw new Error(
+        `Mô hình Supertonic 3 cho giọng "${modelId}" chưa được tải. Vui lòng mở Setup -> Voices để tải về.`,
+      );
+    }
+    return {
+      isSupertonic: true,
+      voiceId: modelId,
+      getConfig: () => ({ espeakVoice: "vi" }),
+      synthesize: async (text: string, options: any = {}) => {
+        const tempWav = path.join(
+          JOBS_DIR,
+          `st_${Date.now()}_${Math.random().toString(36).substring(2, 6)}.wav`,
+        );
+        const speed = options.lengthScale ? 1.0 / options.lengthScale : 1.05;
+        const { wavBuffer } = await synthesizeSupertonicToWavBuffer(
+          modelId,
+          text,
+          {
+            speed,
+            lang: options.lang || "vi",
+            silenceDuration: options.sentenceSilence ?? 0.3,
+          },
+        );
+        fs.writeFileSync(tempWav, wavBuffer);
+        return finalizeExternalWavSynthesis(tempWav, options.outputFormat);
       },
     };
   }
@@ -2125,7 +2180,9 @@ async function runJobProcessor(job: TimelineJob) {
     // Stage 2: Initialize model
     const engineName = job.model.startsWith("vieneu:")
       ? "VieNeu-TTS v3 Turbo"
-      : "PiperTTS";
+      : job.model.startsWith("supertonic:")
+        ? "Supertonic 3"
+        : "PiperTTS";
     updateJobStage(
       job,
       2,
@@ -4700,13 +4757,28 @@ app.get("/api/voices", (req: Request, res: Response) => {
     };
   });
 
+  const supertonicOptions = getReadySupertonicVoices().map((v) => ({
+    ...v,
+    isLoaded: isSupertonicEngineLoaded(),
+    hasLocalFile: true,
+    localFilePath: path.join(
+      "models",
+      "supertonic-3",
+      "voice_styles",
+      `${v.voiceKey}.json`,
+    ),
+    engine: "supertonic" as const,
+  }));
+
   res.json({
     defaultModel: DEFAULT_MODEL,
     espeakAvailable: checkEspeakAvailable(),
     espeakPath: resolveEspeakPath(),
     vieneuAvailable: vnCheck.available,
     vieneuModelFile: vnCheck.fileName || null,
-    voices: [...customOptions, ...builtinOptions],
+    supertonicAvailable: isSupertonicCoreReady(),
+    supertonicVoiceCount: supertonicOptions.length,
+    voices: [...customOptions, ...supertonicOptions, ...builtinOptions],
   });
 });
 
@@ -4759,6 +4831,7 @@ app.post("/api/tts", async (req: Request, res: Response) => {
       noiseScale: Math.max(0.1, Math.min(1.5, Number(noiseScale) || 0.667)),
       noiseWScale: Math.max(0.1, Math.min(1.5, Number(noiseWScale) || 0.8)),
       outputFormat,
+      lang: typeof req.body.lang === "string" ? req.body.lang : undefined,
     });
 
     const elapsedMs = Date.now() - startTime;
@@ -4826,6 +4899,7 @@ app.post("/api/tts/download", async (req: Request, res: Response) => {
       noiseScale: Math.max(0.1, Math.min(1.5, Number(noiseScale) || 0.667)),
       noiseWScale: Math.max(0.1, Math.min(1.5, Number(noiseWScale) || 0.8)),
       outputFormat,
+      lang: typeof req.body.lang === "string" ? req.body.lang : undefined,
     });
 
     const audioBuffer = synthResult.audio as Buffer;
@@ -5778,6 +5852,74 @@ app.delete("/api/bgm/models/:id", (req: Request, res: Response) => {
     res.status(500).json({ error: err.message });
   }
 });
+
+// -------------------------------------------------------------
+// SUPERTONIC 3 (ONNX MULTILINGUAL TTS) MODEL & VOICE SETUP ENDPOINTS
+// -------------------------------------------------------------
+app.get("/api/supertonic/status", (_req: Request, res: Response) => {
+  try {
+    res.json({ success: true, ...getSupertonicStatus() });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post("/api/supertonic/download/core", (_req: Request, res: Response) => {
+  try {
+    res.json(startSupertonicCoreDownload());
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post("/api/supertonic/download/all", (_req: Request, res: Response) => {
+  try {
+    res.json(startSupertonicAllDownload());
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post(
+  "/api/supertonic/voices/:voiceKey/download",
+  (req: Request, res: Response) => {
+    try {
+      res.json(startSupertonicVoiceDownload(req.params.voiceKey));
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  },
+);
+
+app.post("/api/supertonic/download/cancel", (_req: Request, res: Response) => {
+  try {
+    const ok = cancelSupertonicDownload();
+    res.json({ success: ok });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.delete("/api/supertonic/core", (_req: Request, res: Response) => {
+  try {
+    const ok = deleteSupertonicCore();
+    res.json({ success: ok });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.delete(
+  "/api/supertonic/voices/:voiceKey",
+  (req: Request, res: Response) => {
+    try {
+      const ok = deleteSupertonicVoice(req.params.voiceKey);
+      res.json({ success: ok });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  },
+);
 
 async function startServer() {
   if (!isProd) {

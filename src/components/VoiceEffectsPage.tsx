@@ -14,7 +14,7 @@ interface VoiceOption {
   id: string;
   modelId: string;
   name: string;
-  engine?: "piper" | "vieneu";
+  engine?: "piper" | "vieneu" | "supertonic";
   hasLocalFile?: boolean;
 }
 

@@ -63,7 +63,15 @@ function formatBytes(bytes: number) {
   return `${(bytes / 1024 ** 2).toFixed(0)} MB`;
 }
 
-export default function SubtitleTranslationSetupModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+export default function SubtitleTranslationSetupModal({
+  open,
+  onClose,
+  onVoicesChanged,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onVoicesChanged?: () => void;
+}) {
   const [state, setState] = useState<TranslationState | null>(null);
   const [ocrState, setOcrState] = useState<OcrInstallState | null>(null);
   const [config, setConfig] = useState<TranslationConfig>(emptyConfig);
@@ -206,7 +214,7 @@ export default function SubtitleTranslationSetupModal({ open, onClose }: { open:
             </div>
           </section>
 
-          <SetupModelDownloads />
+          <SetupModelDownloads onVoicesChanged={onVoicesChanged} />
 
           <section className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-950/35">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 px-4 py-3">

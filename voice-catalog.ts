@@ -8,7 +8,7 @@ export interface VoiceDefinition {
   description: string;
   sampleText: string;
   recommended: boolean;
-  engine?: "piper" | "vieneu";
+  engine?: "piper" | "vieneu" | "supertonic";
   region?: string;
   style?: string;
 }
@@ -753,5 +753,173 @@ export const AVAILABLE_MODELS: VoiceDefinition[] = [
     engine: "vieneu",
     region: "Bắc",
     style: "Tự nhiên",
+  },
+];
+
+export interface SupertonicVoiceMeta extends VoiceDefinition {
+  voiceKey: string;
+  sizeBytes: number;
+}
+
+export const SUPERTONIC_VOICES: SupertonicVoiceMeta[] = [
+  {
+    id: "supertonic:F1",
+    modelId: "supertonic:F1",
+    voiceKey: "F1",
+    name: "F1 (Supertonic 3)",
+    tag: "Supertonic 3 · Nữ · Đa ngôn ngữ (44.1 kHz)",
+    gender: "female",
+    description:
+      "Giọng nữ Preset F1 của Supertone Supertonic 3 (hỗ trợ 31 ngôn ngữ, có Tiếng Việt).",
+    sampleText:
+      "Xin chào, đây là giọng đọc F1 của mô hình Supertone Supertonic ba.",
+    recommended: true,
+    engine: "supertonic",
+    style: "Đa ngôn ngữ",
+    sizeBytes: 292046,
+  },
+  {
+    id: "supertonic:F2",
+    modelId: "supertonic:F2",
+    voiceKey: "F2",
+    name: "F2 (Supertonic 3)",
+    tag: "Supertonic 3 · Nữ · Đa ngôn ngữ (44.1 kHz)",
+    gender: "female",
+    description:
+      "Giọng nữ Preset F2 của Supertone Supertonic 3 (hỗ trợ 31 ngôn ngữ, có Tiếng Việt).",
+    sampleText:
+      "Xin chào, đây là giọng đọc F2 của mô hình Supertone Supertonic ba.",
+    recommended: false,
+    engine: "supertonic",
+    style: "Đa ngôn ngữ",
+    sizeBytes: 292423,
+  },
+  {
+    id: "supertonic:F3",
+    modelId: "supertonic:F3",
+    voiceKey: "F3",
+    name: "F3 (Supertonic 3)",
+    tag: "Supertonic 3 · Nữ · Đa ngôn ngữ (44.1 kHz)",
+    gender: "female",
+    description:
+      "Giọng nữ Preset F3 của Supertone Supertonic 3 (hỗ trợ 31 ngôn ngữ, có Tiếng Việt).",
+    sampleText:
+      "Xin chào, đây là giọng đọc F3 của mô hình Supertone Supertonic ba.",
+    recommended: false,
+    engine: "supertonic",
+    style: "Đa ngôn ngữ",
+    sizeBytes: 290794,
+  },
+  {
+    id: "supertonic:F4",
+    modelId: "supertonic:F4",
+    voiceKey: "F4",
+    name: "F4 (Supertonic 3)",
+    tag: "Supertonic 3 · Nữ · Đa ngôn ngữ (44.1 kHz)",
+    gender: "female",
+    description:
+      "Giọng nữ Preset F4 của Supertone Supertonic 3 (hỗ trợ 31 ngôn ngữ, có Tiếng Việt).",
+    sampleText:
+      "Xin chào, đây là giọng đọc F4 của mô hình Supertone Supertonic ba.",
+    recommended: false,
+    engine: "supertonic",
+    style: "Đa ngôn ngữ",
+    sizeBytes: 291808,
+  },
+  {
+    id: "supertonic:F5",
+    modelId: "supertonic:F5",
+    voiceKey: "F5",
+    name: "F5 (Supertonic 3)",
+    tag: "Supertonic 3 · Nữ · Đa ngôn ngữ (44.1 kHz)",
+    gender: "female",
+    description:
+      "Giọng nữ Preset F5 của Supertone Supertonic 3 (hỗ trợ 31 ngôn ngữ, có Tiếng Việt).",
+    sampleText:
+      "Xin chào, đây là giọng đọc F5 của mô hình Supertone Supertonic ba.",
+    recommended: false,
+    engine: "supertonic",
+    style: "Đa ngôn ngữ",
+    sizeBytes: 291479,
+  },
+  {
+    id: "supertonic:M1",
+    modelId: "supertonic:M1",
+    voiceKey: "M1",
+    name: "M1 (Supertonic 3)",
+    tag: "Supertonic 3 · Nam · Đa ngôn ngữ (44.1 kHz)",
+    gender: "male",
+    description:
+      "Giọng nam Preset M1 của Supertone Supertonic 3 (hỗ trợ 31 ngôn ngữ, có Tiếng Việt).",
+    sampleText:
+      "Xin chào, đây là giọng đọc M1 của mô hình Supertone Supertonic ba.",
+    recommended: true,
+    engine: "supertonic",
+    style: "Đa ngôn ngữ",
+    sizeBytes: 291748,
+  },
+  {
+    id: "supertonic:M2",
+    modelId: "supertonic:M2",
+    voiceKey: "M2",
+    name: "M2 (Supertonic 3)",
+    tag: "Supertonic 3 · Nam · Đa ngôn ngữ (44.1 kHz)",
+    gender: "male",
+    description:
+      "Giọng nam Preset M2 của Supertone Supertonic 3 (hỗ trợ 31 ngôn ngữ, có Tiếng Việt).",
+    sampleText:
+      "Xin chào, đây là giọng đọc M2 của mô hình Supertone Supertonic ba.",
+    recommended: false,
+    engine: "supertonic",
+    style: "Đa ngôn ngữ",
+    sizeBytes: 292055,
+  },
+  {
+    id: "supertonic:M3",
+    modelId: "supertonic:M3",
+    voiceKey: "M3",
+    name: "M3 (Supertonic 3)",
+    tag: "Supertonic 3 · Nam · Đa ngôn ngữ (44.1 kHz)",
+    gender: "male",
+    description:
+      "Giọng nam Preset M3 của Supertone Supertonic 3 (hỗ trợ 31 ngôn ngữ, có Tiếng Việt).",
+    sampleText:
+      "Xin chào, đây là giọng đọc M3 của mô hình Supertone Supertonic ba.",
+    recommended: false,
+    engine: "supertonic",
+    style: "Đa ngôn ngữ",
+    sizeBytes: 290198,
+  },
+  {
+    id: "supertonic:M4",
+    modelId: "supertonic:M4",
+    voiceKey: "M4",
+    name: "M4 (Supertonic 3)",
+    tag: "Supertonic 3 · Nam · Đa ngôn ngữ (44.1 kHz)",
+    gender: "male",
+    description:
+      "Giọng nam Preset M4 của Supertone Supertonic 3 (hỗ trợ 31 ngôn ngữ, có Tiếng Việt).",
+    sampleText:
+      "Xin chào, đây là giọng đọc M4 của mô hình Supertone Supertonic ba.",
+    recommended: false,
+    engine: "supertonic",
+    style: "Đa ngôn ngữ",
+    sizeBytes: 291522,
+  },
+  {
+    id: "supertonic:M5",
+    modelId: "supertonic:M5",
+    voiceKey: "M5",
+    name: "M5 (Supertonic 3)",
+    tag: "Supertonic 3 · Nam · Đa ngôn ngữ (44.1 kHz)",
+    gender: "male",
+    description:
+      "Giọng nam Preset M5 của Supertone Supertonic 3 (hỗ trợ 31 ngôn ngữ, có Tiếng Việt).",
+    sampleText:
+      "Xin chào, đây là giọng đọc M5 của mô hình Supertone Supertonic ba.",
+    recommended: false,
+    engine: "supertonic",
+    style: "Đa ngôn ngữ",
+    sizeBytes: 291469,
   },
 ];

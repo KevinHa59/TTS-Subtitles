@@ -1,7 +1,7 @@
 export interface VideoDubbingVoiceAvailability {
   id: string;
   modelId: string;
-  engine?: "piper" | "vieneu";
+  engine?: "piper" | "vieneu" | "supertonic";
   hasLocalFile?: boolean;
 }
 
@@ -10,7 +10,9 @@ export function getAvailableVideoDubbingVoices<T extends VideoDubbingVoiceAvaila
 ): T[] {
   return voices.filter(
     (voice) =>
-      (voice.engine === "piper" || voice.engine === "vieneu") &&
+      (voice.engine === "piper" ||
+        voice.engine === "vieneu" ||
+        voice.engine === "supertonic") &&
       voice.hasLocalFile !== false &&
       Boolean(voice.modelId),
   );

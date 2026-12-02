@@ -29,6 +29,7 @@ export default function VoiceModal({
   setVoiceGenderFilter,
   setVoiceSearchQuery,
   sortedVoices,
+  supertonicVoicesCount = 0,
   vieneuVoicesCount,
   voiceGenderFilter,
   voiceSearchQuery,
@@ -50,7 +51,7 @@ export default function VoiceModal({
                   Bảng Chọn Giọng Đọc Tiếng Việt
                 </h2>
                 <span className="px-2 py-0.2 rounded-full text-[11px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">
-                  {voices.length} giọng Piper TTS
+                  {voices.length} giọng đọc
                 </span>
                 <span className="px-2 py-0.2 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 flex items-center gap-1">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
@@ -133,6 +134,18 @@ export default function VoiceModal({
             >
               <span className="w-1.5 h-1.5 rounded-full bg-sky-400" />
               <span>Piper ({piperVoicesCount})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setVoiceGenderFilter("supertonic")}
+              className={`px-2.5 py-1 rounded-lg font-semibold transition-all cursor-pointer flex items-center gap-1 text-xs ${
+                voiceGenderFilter === "supertonic"
+                  ? "bg-emerald-600 text-white font-bold shadow-sm shadow-emerald-600/30"
+                  : "bg-slate-800 text-slate-300 hover:text-white hover:bg-slate-700 border border-slate-700/60"
+              }`}
+            >
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+              <span>Supertonic 3 ({supertonicVoicesCount})</span>
             </button>
             <button
               type="button"
@@ -230,6 +243,8 @@ export default function VoiceModal({
                   const isLoadingPreview = previewLoadingVoiceId === v.id;
                   const isVieNeu =
                     v.id.startsWith("vieneu:") || v.engine === "vieneu";
+                  const isSupertonic =
+                    v.id.startsWith("supertonic:") || v.engine === "supertonic";
                   return (
                     <tr
                       key={v.id}
@@ -250,6 +265,10 @@ export default function VoiceModal({
                           {isVieNeu ? (
                             <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-purple-500/20 text-purple-300 border border-purple-500/30 shrink-0">
                               VieNeu 48kHz
+                            </span>
+                          ) : isSupertonic ? (
+                            <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 shrink-0">
+                              Supertonic 3
                             </span>
                           ) : (
                             <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-sky-500/15 text-sky-300 border border-sky-500/25 shrink-0">

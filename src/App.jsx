@@ -1341,8 +1341,15 @@ export default function App() {
   const vieneuVoicesCount = voices.filter(
     (v) => v.id.startsWith("vieneu:") || v.engine === "vieneu",
   ).length;
+  const supertonicVoicesCount = voices.filter(
+    (v) => v.id.startsWith("supertonic:") || v.engine === "supertonic",
+  ).length;
   const piperVoicesCount = voices.filter(
-    (v) => !v.id.startsWith("vieneu:") && v.engine !== "vieneu",
+    (v) =>
+      !v.id.startsWith("vieneu:") &&
+      v.engine !== "vieneu" &&
+      !v.id.startsWith("supertonic:") &&
+      v.engine !== "supertonic",
   ).length;
   const filteredVoices = voices.filter((v) => {
     if (voiceGenderFilter === "recommended" && !v.recommended) return false;
@@ -1355,8 +1362,17 @@ export default function App() {
     )
       return false;
     if (
+      voiceGenderFilter === "supertonic" &&
+      !v.id.startsWith("supertonic:") &&
+      v.engine !== "supertonic"
+    )
+      return false;
+    if (
       voiceGenderFilter === "piper" &&
-      (v.id.startsWith("vieneu:") || v.engine === "vieneu")
+      (v.id.startsWith("vieneu:") ||
+        v.engine === "vieneu" ||
+        v.id.startsWith("supertonic:") ||
+        v.engine === "supertonic")
     )
       return false;
     if (voiceSearchQuery.trim()) {
@@ -1587,6 +1603,7 @@ export default function App() {
           setVoiceGenderFilter={setVoiceGenderFilter}
           setVoiceSearchQuery={setVoiceSearchQuery}
           sortedVoices={sortedVoices}
+          supertonicVoicesCount={supertonicVoicesCount}
           vieneuVoicesCount={vieneuVoicesCount}
           voiceGenderFilter={voiceGenderFilter}
           voiceSearchQuery={voiceSearchQuery}
@@ -1651,7 +1668,11 @@ export default function App() {
 
       <SubtitleTranslationSetupModal
         open={showSetupModal}
-        onClose={() => setShowSetupModal(false)}
+        onClose={() => {
+          setShowSetupModal(false);
+          loadVoices();
+        }}
+        onVoicesChanged={loadVoices}
       />
 
       {/* ========================================================= */}

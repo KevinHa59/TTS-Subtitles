@@ -66,7 +66,7 @@ interface VoiceOption {
   hasLocalFile?: boolean;
   localFilePath?: string | null;
   isLoaded?: boolean;
-  engine?: "piper" | "vieneu";
+  engine?: "piper" | "vieneu" | "supertonic";
   region?: "Bắc" | "Trung" | "Nam";
   style?: string;
 }
@@ -2065,9 +2065,26 @@ function parseRawStoryContent(raw: string): ParsedStoryBlock[] {
                                     </option>
                                   ))}
                               </optgroup>
+                              {voices.some((v) => v.id.startsWith("supertonic:") || v.engine === "supertonic") && (
+                                <optgroup label="🔊 Supertonic 3 (Đa ngôn ngữ)">
+                                  {voices
+                                    .filter((v) => v.id.startsWith("supertonic:") || v.engine === "supertonic")
+                                    .map((v) => (
+                                      <option key={v.id} value={v.id}>
+                                        {v.name} ({v.tag})
+                                      </option>
+                                    ))}
+                                </optgroup>
+                              )}
                               <optgroup label="🎙️ Piper TTS (100% Offline)">
                                 {voices
-                                  .filter((v) => !v.id.startsWith("vieneu:") && v.engine !== "vieneu")
+                                  .filter(
+                                    (v) =>
+                                      !v.id.startsWith("vieneu:") &&
+                                      v.engine !== "vieneu" &&
+                                      !v.id.startsWith("supertonic:") &&
+                                      v.engine !== "supertonic",
+                                  )
                                   .map((v) => (
                                     <option key={v.id} value={v.id}>
                                       {v.name} ({v.tag})
