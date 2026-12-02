@@ -239,6 +239,7 @@ export default function App() {
   );
   const [singleSpeed, setSingleSpeed] = useState(1.0);
   const [singleSilence, setSingleSilence] = useState(0.2);
+  const [singleClean, setSingleClean] = useState(false);
   const [singleAudioUrl, setSingleAudioUrl] = useState(null);
   const [singleIsLoading, setSingleIsLoading] = useState(false);
   const [singleFormat, setSingleFormat] = useState("mp3");
@@ -1278,6 +1279,7 @@ export default function App() {
           speed: singleSpeed,
           sentenceSilence: singleSilence,
           format: singleFormat,
+          clean: singleClean,
           normalizeNumbers,
           customReplacements: customPronunciationRules
             .filter((r) => r.active)
@@ -1549,6 +1551,7 @@ export default function App() {
         setShowSrtEditor={setShowSrtEditor}
         setShowStagesTracker={setShowStagesTracker}
         setShowVoiceModal={setShowVoiceModal}
+        setSingleClean={setSingleClean}
         setSingleSilence={setSingleSilence}
         setSingleSpeed={setSingleSpeed}
         setSingleText={setSingleText}
@@ -1564,6 +1567,7 @@ export default function App() {
         showSrtEditor={showSrtEditor}
         showStagesTracker={showStagesTracker}
         singleAudioUrl={singleAudioUrl}
+        singleClean={singleClean}
         singleFormat={singleFormat}
         singleIsLoading={singleIsLoading}
         singleSilence={singleSilence}

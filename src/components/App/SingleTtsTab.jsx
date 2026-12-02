@@ -17,12 +17,14 @@ export default function SingleTtsTab({
   projectPresets,
   selectedPresetId,
   selectedVoice,
+  setSingleClean,
   setShowPresetManagerModal,
   setShowVoiceModal,
   setSingleSilence,
   setSingleSpeed,
   setSingleText,
   singleAudioUrl,
+  singleClean,
   singleFormat,
   singleIsLoading,
   singleSilence,
@@ -155,6 +157,24 @@ export default function SingleTtsTab({
             />
           </div>
         </div>
+
+        <label className="flex items-start gap-2.5 rounded-none border border-slate-800 bg-slate-950/70 px-3 py-2.5 text-xs cursor-pointer">
+          <input
+            type="checkbox"
+            checked={singleClean}
+            onChange={(e) => setSingleClean(e.target.checked)}
+            disabled={singleIsLoading}
+            className="mt-0.5 accent-amber-500"
+          />
+          <span>
+            <span className="block font-semibold text-slate-200">
+              Clean audio bằng F5-TTS Vietnamese ViVoice
+            </span>
+            <span className="mt-0.5 block text-[10px] text-slate-500">
+              Tái tạo audio từ giọng vừa tổng hợp và transcript; thời gian xử lý sẽ lâu hơn.
+            </span>
+          </span>
+        </label>
 
         <button
           type="button"

@@ -1,12 +1,18 @@
 import { LayoutGrid, X } from "lucide-react";
+import { useEffect, useState } from "react";
 import NavbarPageGrid from "./NavbarPageGrid";
 import NavbarUtilities from "./NavbarUtilities";
 import { NAV_PAGES } from "./navbarPages";
 
 /**
  * Navbar dạng nút nổi (floating) góc trên bên phải, không chiếm diện tích layout.
- * Popup gồm: tiêu đề trang hiện tại → grid trang/công cụ → tiện ích.
+ * Popup gồm: tiêu đề trang hiện tại → grid trang/công cụ → F5 worker → tiện ích.
  */
+const initialF5WorkerState = {
+  status: "off",
+  message: "F5 TTS worker đang tắt.",
+};
+
 export default function Navbar({
   activeTab,
   handleNavigateTab,
@@ -22,6 +28,91 @@ export default function Navbar({
 }) {
   const activePage = NAV_PAGES.find((page) => page.id === activeTab);
   const closeMenu = () => setNavMenuOpen(false);
+  const [f5WorkerState, setF5WorkerState] = useState(initialF5WorkerState);
+  const [f5WorkerError, setF5WorkerError] = useState("");
+  const [f5WorkerBusy, setF5WorkerBusy] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/f5-tts/state")
+      .then(async (response) => {
+        const data = await response.json();
+        if (!response.ok || !data.success) {
+          throw new Error(data.error || "Không thể đọc trạng thái F5 TTS.");
+        }
+        if (active) setF5WorkerState(data.state.worker);
+      })
+      .catch((error) => {
+        if (active) setF5WorkerError(error.message);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!["starting", "stopping"].includes(f5WorkerState.status)) return undefined;
+    let active = true;
+    const timer = setInterval(() => {
+      fetch("/api/f5-tts/state")
+        .then(async (response) => {
+          const data = await response.json();
+          if (!response.ok || !data.success) {
+            throw new Error(data.error || "Không thể đọc trạng thái F5 TTS.");
+          }
+          if (active) {
+            setF5WorkerState(data.state.worker);
+            setF5WorkerError("");
+          }
+        })
+        .catch((error) => {
+          if (active) setF5WorkerError(error.message);
+        });
+    }, 1500);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [f5WorkerState.status]);
+
+  const toggleF5Worker = async () => {
+    if (f5WorkerBusy) return;
+    setF5WorkerBusy(true);
+    setF5WorkerError("");
+    const enabled = ["off", "error"].includes(f5WorkerState.status);
+    try {
+      const response = await fetch("/api/f5-tts/worker", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled }),
+      });
+      const data = await response.json();
+      if (!response.ok || !data.success) {
+        throw new Error(data.error || "Không thể thay đổi trạng thái F5 TTS.");
+      }
+      setF5WorkerState(data.state.worker);
+    } catch (error) {
+      setF5WorkerError(error.message);
+    } finally {
+      setF5WorkerBusy(false);
+    }
+  };
+
+  const f5WorkerEnabled = ["starting", "running"].includes(f5WorkerState.status);
+  const f5WorkerLabel = {
+    off: "Đang tắt",
+    starting: "Đang nạp model",
+    running:
+      f5WorkerState.device === "xpu"
+        ? "Intel Arc · XPU"
+        : f5WorkerState.device === "cuda"
+          ? "NVIDIA CUDA"
+          : f5WorkerState.device === "cpu"
+            ? "CPU"
+            : "Đang bật",
+    stopping: "Đang dừng",
+    error: "Có lỗi",
+  }[f5WorkerState.status] || "Đang tắt";
   const run = (action) => () => {
     action();
     closeMenu();
@@ -81,6 +172,57 @@ export default function Navbar({
               closeMenu();
             }}
           />
+
+          {/* Persistent F5 model worker toggle */}
+          <div className="border-y border-slate-800 px-3 py-2.5">
+            <button
+              type="button"
+              role="switch"
+              aria-checked={f5WorkerEnabled}
+              aria-label="Bật hoặc tắt F5 TTS worker"
+              aria-busy={f5WorkerBusy || ["starting", "stopping"].includes(f5WorkerState.status)}
+              title={f5WorkerState.message}
+              onClick={toggleF5Worker}
+              disabled={f5WorkerBusy || f5WorkerState.status === "stopping"}
+              className="flex w-full items-center gap-3 rounded-lg px-1 py-1 text-left transition-colors hover:bg-slate-800/70 disabled:cursor-wait"
+            >
+              <span
+                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
+                  f5WorkerEnabled ? "bg-emerald-500/15 text-emerald-400" : "bg-slate-800 text-slate-400"
+                }`}
+              >
+                <span className={`h-2.5 w-2.5 rounded-full ${f5WorkerEnabled ? "bg-emerald-400" : "bg-slate-500"}`} />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="flex items-center gap-2 text-xs font-semibold text-slate-200">
+                  F5 TTS
+                  <span className={`text-[10px] font-medium ${f5WorkerState.status === "error" ? "text-rose-400" : f5WorkerEnabled ? "text-emerald-400" : "text-slate-500"}`}>
+                    {f5WorkerLabel}
+                  </span>
+                </span>
+                <span className="mt-0.5 block text-[10px] leading-4 text-slate-500">
+                  Giữ model trong bộ nhớ để dùng Clean nhanh hơn
+                </span>
+              </span>
+              <span
+                aria-hidden="true"
+                className={`relative h-5 w-9 shrink-0 rounded-full transition-colors ${
+                  f5WorkerEnabled ? "bg-emerald-500" : "bg-slate-700"
+                }`}
+              >
+                <span
+                  className={`absolute top-0.5 h-4 w-4 rounded-full bg-white transition-transform ${
+                    f5WorkerEnabled ? "translate-x-4" : "translate-x-0.5"
+                  }`}
+                />
+              </span>
+            </button>
+            {(f5WorkerError || f5WorkerState.error) && (
+              <p role="alert" className="mt-1 px-1 text-[10px] leading-4 text-rose-400">
+                {f5WorkerError || f5WorkerState.error}
+              </p>
+            )}
+          </div>
 
           {/* 3. Utilities */}
           <NavbarUtilities

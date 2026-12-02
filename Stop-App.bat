@@ -10,6 +10,9 @@ echo.
 
 set STOPPED=0
 
+:: Stop the in-memory F5 model before forcibly terminating the Node server.
+curl.exe --silent --show-error --max-time 10 -X POST -H "Content-Type: application/json" -d "{\"enabled\":false}" "http://127.0.0.1:3000/api/f5-tts/worker" >nul 2>nul
+
 :: 1. Dừng theo PID được lưu trong file .server.pid
 if exist "%~dp0.server.pid" (
     set /p APP_PID=<"%~dp0.server.pid"

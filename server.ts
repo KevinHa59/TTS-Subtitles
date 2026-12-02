@@ -90,6 +90,15 @@ import {
   translateSubtitleCues,
 } from "./subtitleTranslationManager";
 import {
+  cancelF5TtsAssetDownload,
+  cleanF5TtsAudio,
+  getF5TtsState,
+  startF5TtsWorker,
+  startF5TtsAssetDownload,
+  stopF5TtsWorker,
+  terminateF5TtsWorker,
+} from "./f5TtsManager";
+import {
   getGeminiTranslationStatus,
   initializeGeminiTranslation,
   translateWithGemini,
@@ -216,16 +225,18 @@ function cleanupPidFile() {
   } catch {}
 }
 
-process.on("SIGINT", () => {
+function shutdownServer() {
   cleanupPidFile();
-  process.exit(0);
-});
-process.on("SIGTERM", () => {
-  cleanupPidFile();
-  process.exit(0);
-});
+  void stopF5TtsWorker()
+    .catch((error) => console.error("[F5-TTS] Không thể dừng worker:", error))
+    .finally(() => process.exit(0));
+}
+
+process.on("SIGINT", shutdownServer);
+process.on("SIGTERM", shutdownServer);
 process.on("exit", () => {
   cleanupPidFile();
+  terminateF5TtsWorker();
 });
 
 // Windows & cross-platform FFmpeg / FFprobe path resolution
@@ -4793,7 +4804,12 @@ app.post("/api/tts", async (req: Request, res: Response) => {
       noiseScale = 0.667,
       noiseWScale = 0.8,
       format = "mp3",
+      clean = false,
     } = req.body;
+
+    if (typeof clean !== "boolean") {
+      return res.status(400).json({ error: "Trường clean phải có kiểu boolean." });
+    }
 
     if (!text || typeof text !== "string" || text.trim().length === 0) {
       return res.status(400).json({ error: "Vui lòng nhập văn bản cần đọc." });
@@ -4819,6 +4835,7 @@ app.post("/api/tts", async (req: Request, res: Response) => {
     const numSpeed = Math.max(0.5, Math.min(2.0, Number(speed) || 1.0));
     const lengthScale = 1.0 / numSpeed;
     const outputFormat = format === "wav" ? "wav" : "mp3";
+    const synthesisFormat = clean ? "wav" : outputFormat;
 
     const startTime = Date.now();
     const synthResult = await tts.synthesize(synthesisText, {
@@ -4830,19 +4847,30 @@ app.post("/api/tts", async (req: Request, res: Response) => {
       ),
       noiseScale: Math.max(0.1, Math.min(1.5, Number(noiseScale) || 0.667)),
       noiseWScale: Math.max(0.1, Math.min(1.5, Number(noiseWScale) || 0.8)),
-      outputFormat,
+      outputFormat: synthesisFormat,
       lang: typeof req.body.lang === "string" ? req.body.lang : undefined,
     });
 
+    let audioBuffer = synthResult.audio as Buffer;
+    let sampleRate = synthResult.sampleRate || 22050;
+    if (clean) {
+      const cleanResult = await cleanF5TtsAudio(
+        audioBuffer,
+        cleanedText,
+        outputFormat,
+        resolveFfmpegPath(),
+      );
+      audioBuffer = cleanResult.audio;
+      sampleRate = cleanResult.sampleRate;
+    }
     const elapsedMs = Date.now() - startTime;
-    const audioBuffer = synthResult.audio as Buffer;
     const mimeType = outputFormat === "mp3" ? "audio/mpeg" : "audio/wav";
 
     res.json({
       success: true,
       audioBase64: audioBuffer.toString("base64"),
       mimeType,
-      sampleRate: synthResult.sampleRate || 22050,
+      sampleRate,
       format: outputFormat,
       sizeBytes: audioBuffer.length,
       elapsedMs,
@@ -5228,6 +5256,69 @@ app.get(
   isLocalSubtitleTranslationRequest,
   (_req: Request, res: Response) => {
     res.json({ success: true, state: getSubtitleTranslationState() });
+  },
+);
+
+app.get(
+  "/api/f5-tts/state",
+  isLocalSubtitleTranslationRequest,
+  (_req: Request, res: Response) => {
+    try {
+      res.json({ success: true, state: getF5TtsState() });
+    } catch (error) {
+      res.status(500).json({
+        success: false,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  },
+);
+
+app.post(
+  "/api/f5-tts/worker",
+  isLocalSubtitleTranslationRequest,
+  async (req: Request, res: Response) => {
+    if (typeof req.body?.enabled !== "boolean") {
+      return res.status(400).json({
+        success: false,
+        error: "Trường enabled phải có kiểu boolean.",
+      });
+    }
+
+    try {
+      const state = req.body.enabled
+        ? startF5TtsWorker()
+        : await stopF5TtsWorker();
+      res.json({ success: true, state });
+    } catch (error) {
+      res.status(400).json({
+        success: false,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  },
+);
+
+app.post(
+  "/api/f5-tts/download",
+  isLocalSubtitleTranslationRequest,
+  (req: Request, res: Response) => {
+    try {
+      res.json({ success: true, state: startF5TtsAssetDownload(req.body?.assetId) });
+    } catch (error) {
+      res.status(400).json({
+        success: false,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  },
+);
+
+app.post(
+  "/api/f5-tts/download/cancel",
+  isLocalSubtitleTranslationRequest,
+  (_req: Request, res: Response) => {
+    res.json({ success: true, state: cancelF5TtsAssetDownload() });
   },
 );
 

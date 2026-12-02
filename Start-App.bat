@@ -79,6 +79,9 @@ if not exist "dist" (
 echo.
 echo Dang kiem tra cong 3000...
 
+:: Stop the in-memory F5 model before replacing an existing server process.
+curl.exe --silent --show-error --max-time 10 -X POST -H "Content-Type: application/json" -d "{\"enabled\":false}" "http://127.0.0.1:3000/api/f5-tts/worker" >nul 2>nul
+
 for /f "tokens=5" %%a in ('netstat -aon 2^>nul ^| findstr ":3000" ^| findstr "LISTENING"') do (
     set "OCCUPIED_PID=%%a"
     if defined OCCUPIED_PID (

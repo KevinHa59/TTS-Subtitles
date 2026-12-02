@@ -48,6 +48,19 @@ type OcrInstallState = {
   gpuRuntimeReady: boolean;
   modelsReady: boolean;
 };
+type F5TtsState = {
+  runtime: { ready: boolean; python: string; message: string };
+  assets: Array<{ id: string; name: string; filename: string; bytes: number; downloaded: boolean }>;
+  download: {
+    status: "idle" | "running" | "ready" | "error" | "cancelled";
+    assetId: string | null;
+    downloadedBytes: number;
+    totalBytes: number;
+    progressPercent: number | null;
+    message: string;
+    error?: string;
+  };
+};
 
 const emptyConfig: TranslationConfig = {
   selectedModel: "qwen3-4b",
@@ -74,6 +87,7 @@ export default function SubtitleTranslationSetupModal({
 }) {
   const [state, setState] = useState<TranslationState | null>(null);
   const [ocrState, setOcrState] = useState<OcrInstallState | null>(null);
+  const [f5State, setF5State] = useState<F5TtsState | null>(null);
   const [config, setConfig] = useState<TranslationConfig>(emptyConfig);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -86,17 +100,20 @@ export default function SubtitleTranslationSetupModal({
     configLoaded.current = false;
     const poll = async () => {
       try {
-        const [response, ocrResponse] = await Promise.all([
+        const [response, ocrResponse, f5Response] = await Promise.all([
           fetch("/api/subtitle-translation/state"),
           fetch("/api/subtitle-ocr/install/status"),
+          fetch("/api/f5-tts/state"),
         ]);
-        const [body, ocrBody] = await Promise.all([response.json(), ocrResponse.json()]);
+        const [body, ocrBody, f5Body] = await Promise.all([response.json(), ocrResponse.json(), f5Response.json()]);
         if (!response.ok || !body.success) throw new Error(body.error || "Không lấy được trạng thái cài đặt.");
         if (!ocrResponse.ok || !ocrBody.success) throw new Error(ocrBody.error || "Không lấy được trạng thái cài OCR.");
+        if (!f5Response.ok || !f5Body.success) throw new Error(f5Body.error || "Không lấy được trạng thái F5-TTS.");
         if (!live) return;
         const nextState = body.state as TranslationState;
         setState(nextState);
         setOcrState(ocrBody as OcrInstallState);
+        setF5State(f5Body.state as F5TtsState);
         if (!configLoaded.current) {
           setConfig(nextState.config);
           configLoaded.current = true;
@@ -148,6 +165,24 @@ export default function SubtitleTranslationSetupModal({
     body: JSON.stringify({ target }),
   }));
 
+  const downloadF5Asset = (assetId: string) => runAction(`f5:${assetId}`, async () => {
+    const response = await fetch("/api/f5-tts/download", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ assetId }),
+    });
+    const body = await response.json();
+    if (!response.ok || !body.success) throw new Error(body.error || "Không tải được model F5-TTS.");
+    setF5State(body.state as F5TtsState);
+  });
+
+  const cancelF5Download = () => runAction("f5-cancel", async () => {
+    const response = await fetch("/api/f5-tts/download/cancel", { method: "POST" });
+    const body = await response.json();
+    if (!response.ok || !body.success) throw new Error(body.error || "Không thể hủy tải model F5-TTS.");
+    setF5State(body.state as F5TtsState);
+  });
+
   const deleteModel = (modelId: string, modelName: string) => {
     if (!window.confirm(`Xóa model ${modelName} khỏi máy?`)) return;
     void runAction(`delete:${modelId}`, () => request(`/api/subtitle-translation/models/${modelId}`, { method: "DELETE" }));
@@ -186,6 +221,52 @@ export default function SubtitleTranslationSetupModal({
 
           <GpuExecutionModePanel />
           <WhisperGpuSetupPanel />
+
+          <section className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-950/35">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 px-4 py-3">
+              <div><h3 className="text-sm font-bold text-white">F5 TTS Vietnamese ViVoice</h3><p className="mt-1 text-[11px] text-slate-500">Tái tạo audio từ giọng tham chiếu Piper và transcript để tạo bản clean.</p></div>
+              <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] ${f5State?.runtime.ready ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300" : "border-slate-700 bg-slate-900 text-slate-400"}`}>
+                {f5State?.runtime.ready ? <CheckCircle2 className="h-3 w-3" /> : <Settings className="h-3 w-3" />}
+                {f5State?.runtime.ready ? "Runtime sẵn sàng" : "Cần cài Python runtime"}
+              </span>
+            </div>
+            <div className="space-y-3 p-4">
+              <p className="text-[10px] text-slate-400">{f5State?.runtime.message || "Đang kiểm tra F5-TTS Python runtime…"}</p>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {f5State?.assets.map((asset) => {
+                  const isDownloading = f5State.download.status === "running" && f5State.download.assetId === asset.id;
+                  return (
+                    <div key={asset.id} className="rounded-xl border border-slate-800 bg-slate-900/50 p-3">
+                      <div className="text-xs font-semibold text-white">{asset.name}</div>
+                      <div className="mt-1 text-[10px] text-slate-500">{formatBytes(asset.bytes)} · {asset.filename}</div>
+                      <div className="mt-3 flex items-center justify-between gap-2">
+                        <span className={`text-[10px] ${asset.downloaded ? "text-emerald-300" : "text-slate-500"}`}>{asset.downloaded ? "Đã tải" : "Chưa tải"}</span>
+                        {!asset.downloaded && <button type="button" disabled={Boolean(pendingAction) || f5State.download.status === "running"} onClick={() => void downloadF5Asset(asset.id)} className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[10px] font-semibold text-cyan-300 hover:bg-cyan-500/10 disabled:opacity-40">{isDownloading ? <LoaderCircle className="h-3 w-3 animate-spin" /> : <Download className="h-3 w-3" />}Tải model</button>}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+              {f5State?.download.status === "running" && (
+                <div className="rounded-xl border border-cyan-500/20 bg-cyan-500/5 p-3">
+                  <div className="mb-2 flex items-center justify-between gap-2 text-[10px] text-slate-300"><span className="truncate">{f5State.download.message}</span><span className="shrink-0 font-mono text-cyan-300">{f5State.download.progressPercent == null ? `${formatBytes(f5State.download.downloadedBytes)} / ${formatBytes(f5State.download.totalBytes)}` : `${f5State.download.progressPercent}%`}</span></div>
+                  <div className="h-1.5 overflow-hidden rounded-full bg-slate-800"><div className="h-full bg-cyan-400 transition-all" style={{ width: `${f5State.download.progressPercent ?? 0}%` }} /></div>
+                  <button type="button" disabled={Boolean(pendingAction)} onClick={() => void cancelF5Download()} className="mt-2 text-[10px] text-rose-300 hover:text-rose-200 disabled:opacity-50">Hủy tải xuống</button>
+                </div>
+              )}
+              {f5State?.download.status === "error" && f5State.download.error && <pre className="max-h-24 overflow-auto whitespace-pre-wrap rounded-xl border border-rose-500/20 bg-rose-950/20 p-3 text-[10px] text-rose-200">{f5State.download.error}</pre>}
+              <div className="rounded-lg border border-slate-800 bg-slate-900/50 p-3 text-[10px] leading-relaxed text-slate-400">
+                <p>Với Intel Arc trên Windows, cài PyTorch XPU từ <a className="text-cyan-300 underline" href="https://docs.pytorch.org/docs/stable/notes/get_start_xpu.html" target="_blank" rel="noreferrer">PyTorch</a> (cần driver Intel GPU phù hợp), rồi cài F5-TTS trong môi trường riêng:</p>
+                <pre className="mt-2 overflow-x-auto rounded-md bg-slate-950 p-2 text-[10px] text-slate-300">{`py -3.10 -m venv .venv-f5
+.venv-f5\\Scripts\\python.exe -m pip install --upgrade pip
+.venv-f5\\Scripts\\python.exe -m pip install torch torchaudio --index-url https://download.pytorch.org/whl/xpu
+git clone https://github.com/nguyenthienhy/F5-TTS-Vietnamese.git tools\\F5-TTS-Vietnamese
+.venv-f5\\Scripts\\python.exe -m pip install -e tools\\F5-TTS-Vietnamese`}</pre>
+                <p className="mt-2">Ứng dụng tự nhận diện <code>.venv-f5</code> hoặc dùng biến <code>F5_TTS_PYTHON</code>. Bật worker trong menu để kiểm tra thiết bị được dùng (Intel Arc · XPU); Vocos có thể được tải vào Hugging Face cache ở lần chạy đầu.</p>
+                <p className="mt-2 text-amber-200/80">Model được cấp phép CC-BY-NC-SA-4.0, chỉ dùng phi thương mại; vui lòng đọc license trước khi sử dụng.</p>
+              </div>
+            </div>
+          </section>
 
           <section className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-950/35">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 px-4 py-3">

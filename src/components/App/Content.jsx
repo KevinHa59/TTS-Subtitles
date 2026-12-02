@@ -98,6 +98,7 @@ export default function Content({
   setShowSrtEditor,
   setShowStagesTracker,
   setShowVoiceModal,
+  setSingleClean,
   setSingleSilence,
   setSingleSpeed,
   setSingleText,
@@ -113,6 +114,7 @@ export default function Content({
   showSrtEditor,
   showStagesTracker,
   singleAudioUrl,
+  singleClean,
   singleFormat,
   singleIsLoading,
   singleSilence,
@@ -252,10 +254,12 @@ export default function Content({
           selectedVoice={selectedVoice}
           setShowPresetManagerModal={setShowPresetManagerModal}
           setShowVoiceModal={setShowVoiceModal}
+          setSingleClean={setSingleClean}
           setSingleSilence={setSingleSilence}
           setSingleSpeed={setSingleSpeed}
           setSingleText={setSingleText}
           singleAudioUrl={singleAudioUrl}
+          singleClean={singleClean}
           singleFormat={singleFormat}
           singleIsLoading={singleIsLoading}
           singleSilence={singleSilence}
