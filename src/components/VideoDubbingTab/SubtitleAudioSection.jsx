@@ -7,11 +7,8 @@ import { useVideoDubbing } from "./VideoDubbingContext";
 export default function SubtitleAudioSection(props) {
   const context = useVideoDubbing();
   const {
-    activeSubtitleAudio,
     activeSubtitleAudioDialogFilterCount = 0,
     activeSubtitleAudioFilterCount = 0,
-    activeSubtitleAudioItem,
-    activeSubtitleAudioRow,
     adjustSubtitleAudioCueTiming,
     combineSubtitleAudioCueAbove,
     commitSubtitleAudioCueText,
@@ -19,10 +16,8 @@ export default function SubtitleAudioSection(props) {
     filteredSubtitleAudioInput = [],
     isMasterGenerating,
     isMediaProcessing,
-    nextSubtitleAudioItem,
     playSubtitleAudio,
     previewSubtitleCues = [],
-    previousSubtitleAudioItem,
     rebuildMasterFromSubtitleAudio,
     regenerateSubtitleAudioWithDraft,
     seekSubtitleTimeline,

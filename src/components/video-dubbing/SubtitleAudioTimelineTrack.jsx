@@ -10,9 +10,52 @@ import {
 } from "lucide-react";
 import { formatDuration } from "../VideoDubbingTab/helpers";
 import { useVideoDubbing } from "../VideoDubbingTab/VideoDubbingContext";
+import {
+  useSubtitleTimelineCursor,
+  useSubtitleTimelineCursorSelector,
+} from "../VideoDubbingTab/videoDubbingTimeStore";
 
 const MIN_SPLIT_PART_SECONDS = 0.05;
 const DRAG_THRESHOLD_PX = 3;
+
+function SubtitleAudioPlayhead({
+  subtitleTimelineDuration,
+  subtitleTimelineWidth,
+}) {
+  const cursor = useSubtitleTimelineCursor();
+  return (
+    <span
+      className="pointer-events-none absolute inset-y-0 z-20 border-l-2 border-rose-400"
+      style={{
+        left: `${(cursor / subtitleTimelineDuration) * subtitleTimelineWidth}px`,
+      }}
+    />
+  );
+}
+
+function SubtitleAudioSplitButton({ busy, splitSubtitleAudioClip, splittableClip }) {
+  const cursor = useSubtitleTimelineCursor();
+  return (
+    <button
+      type="button"
+      disabled={!splittableClip || busy}
+      onClick={() => {
+        if (splittableClip) {
+          void splitSubtitleAudioClip?.(splittableClip.id, cursor);
+        }
+      }}
+      title={
+        splittableClip
+          ? `Cắt audio clip tại playhead (${formatDuration(cursor)})`
+          : "Đưa playhead vào bên trong 1 audio clip để cắt"
+      }
+      className="inline-flex items-center gap-1 rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 font-medium text-amber-200 hover:bg-amber-500/20 disabled:cursor-not-allowed disabled:opacity-40"
+    >
+      <Scissors className="h-3 w-3" />
+      Cắt
+    </button>
+  );
+}
 
 export default function SubtitleAudioTimelineTrack(props) {
   const context = useVideoDubbing();
@@ -45,7 +88,6 @@ export default function SubtitleAudioTimelineTrack(props) {
     subtitleAudioRazorMode = false,
     subtitleAudioRegeneratingId,
     subtitleAudioSyncing,
-    subtitleTimelineCursor = 0,
     subtitleTimelineDuration = 1,
     subtitleTimelineTicks = [],
     subtitleTimelineWidth = 720,
@@ -192,10 +234,6 @@ export default function SubtitleAudioTimelineTrack(props) {
     seekSubtitleTimeline,
   ]);
 
-  if (previewSubtitleCues.length === 0 && subtitleAudioClips.length === 0) {
-    return null;
-  }
-
   const selectedClip =
     subtitleAudioClips.find((c) => c.id === selectedSubtitleAudioClipId) ??
     null;
@@ -212,16 +250,22 @@ export default function SubtitleAudioTimelineTrack(props) {
       : null;
   const focusedCueId = selectedClip?.cueId ?? selectedSubtitleCueObj?.id ?? null;
 
-  // Clip eligible for split at current timeline playhead
-  const canSplitAtCursor = (clip) =>
-    clip &&
-    subtitleTimelineCursor >= clip.startTime + MIN_SPLIT_PART_SECONDS &&
-    subtitleTimelineCursor <=
-      clip.startTime + clip.durationSeconds - MIN_SPLIT_PART_SECONDS;
+  const splittableClipId = useSubtitleTimelineCursorSelector((cursor) => {
+    const canSplitAtCursor = (clip) =>
+      clip &&
+      cursor >= clip.startTime + MIN_SPLIT_PART_SECONDS &&
+      cursor <=
+        clip.startTime + clip.durationSeconds - MIN_SPLIT_PART_SECONDS;
+    return canSplitAtCursor(selectedClip)
+      ? selectedClip.id
+      : (subtitleAudioClips.find(canSplitAtCursor)?.id ?? null);
+  });
+  const splittableClip =
+    subtitleAudioClips.find((clip) => clip.id === splittableClipId) ?? null;
 
-  const splittableClip = canSplitAtCursor(selectedClip)
-    ? selectedClip
-    : subtitleAudioClips.find(canSplitAtCursor) ?? null;
+  if (previewSubtitleCues.length === 0 && subtitleAudioClips.length === 0) {
+    return null;
+  }
 
   const trackHeight = Math.max(46, laneCount * 34 + 10);
 
@@ -241,27 +285,11 @@ export default function SubtitleAudioTimelineTrack(props) {
               : ""}
           </span>
         )}
-        <button
-          type="button"
-          disabled={!splittableClip || busy}
-          onClick={() => {
-            if (splittableClip) {
-              void splitSubtitleAudioClip?.(
-                splittableClip.id,
-                subtitleTimelineCursor,
-              );
-            }
-          }}
-          title={
-            splittableClip
-              ? `Cắt audio clip tại playhead (${formatDuration(subtitleTimelineCursor)})`
-              : "Đưa playhead vào bên trong 1 audio clip để cắt"
-          }
-          className="inline-flex items-center gap-1 rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 font-medium text-amber-200 hover:bg-amber-500/20 disabled:cursor-not-allowed disabled:opacity-40"
-        >
-          <Scissors className="h-3 w-3" />
-          Cắt
-        </button>
+        <SubtitleAudioSplitButton
+          busy={busy}
+          splitSubtitleAudioClip={splitSubtitleAudioClip}
+          splittableClip={splittableClip}
+        />
         <button
           type="button"
           disabled={!subtitleAudioClips.length || busy}
@@ -413,11 +441,9 @@ export default function SubtitleAudioTimelineTrack(props) {
             }}
           />
         ))}
-        <span
-          className="pointer-events-none absolute inset-y-0 z-20 border-l-2 border-rose-400"
-          style={{
-            left: `${(subtitleTimelineCursor / subtitleTimelineDuration) * subtitleTimelineWidth}px`,
-          }}
+        <SubtitleAudioPlayhead
+          subtitleTimelineDuration={subtitleTimelineDuration}
+          subtitleTimelineWidth={subtitleTimelineWidth}
         />
         {subtitleAudioClips.length === 0 && (
           <span className="pointer-events-none sticky left-2 top-3 inline-block px-1 text-[10px] text-slate-500">

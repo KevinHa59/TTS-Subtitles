@@ -1,6 +1,7 @@
 import { LoaderCircle, Plus, Scissors, Trash2 } from "lucide-react";
 
 import { useVideoDubbing } from "./VideoDubbingContext";
+import { getSubtitleTimelineCursor } from "./videoDubbingTimeStore";
 import ButtonMulti from "../customs/ButtonMulti";
 
 export default function SubtitleTimelineHeader(props) {
@@ -25,7 +26,6 @@ export default function SubtitleTimelineHeader(props) {
     setSubtitlesEnabled,
     setTextTracks,
     showTtsMasterTimeline,
-    subtitleTimelineCursor,
     subtitleTimelineDuration,
     subtitleTimelineMinZoom,
     subtitleTimelineZoom,
@@ -58,7 +58,7 @@ export default function SubtitleTimelineHeader(props) {
               job?.metadata?.durationSeconds || subtitleTimelineDuration,
             );
             const startTime = Math.min(
-              subtitleTimelineCursor,
+              getSubtitleTimelineCursor(),
               Math.max(0, duration - 0.1),
             );
             const cue = {

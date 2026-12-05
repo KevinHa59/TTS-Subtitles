@@ -5,6 +5,7 @@ import SubtitleTimelineHeader from "./SubtitleTimelineHeader";
 import SubtitleTimelineTrack from "./SubtitleTimelineTrack";
 
 import { useVideoDubbing } from "./VideoDubbingContext";
+import { getSubtitleTimelineCursor } from "./videoDubbingTimeStore";
 import ButtonMulti from "../customs/ButtonMulti";
 
 export default function SubtitleTimelineSection(props) {
@@ -34,7 +35,6 @@ export default function SubtitleTimelineSection(props) {
     setTextTracks,
     startSubtitleTimelineDrag,
     subtitleFontOptions,
-    subtitleTimelineCursor,
     subtitleTimelineDuration,
     subtitleTimelineItems,
     subtitleTimelineLaneEnds,
@@ -87,7 +87,7 @@ export default function SubtitleTimelineSection(props) {
                 const container = subtitleTimelineScrollRef?.current;
                 if (!container || !subtitleTimelineDuration) return;
                 const playheadX =
-                  (subtitleTimelineCursor / subtitleTimelineDuration) *
+                  (getSubtitleTimelineCursor() / subtitleTimelineDuration) *
                   subtitleTimelineWidth;
                 const targetScroll = Math.max(
                   0,

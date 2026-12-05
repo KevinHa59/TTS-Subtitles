@@ -14,6 +14,10 @@ import {
   VideoDubbingPreviewController,
 } from "../../../utils/videoDubbingPreview";
 import {
+  getSubtitleTimelineCursor,
+  setVideoDubbingPreviewTimes,
+} from "../../VideoDubbingTab/videoDubbingTimeStore";
+import {
   hasMatchedVideoDubbingQueueInputs,
   pairVideoDubbingQueueRows,
   replaceVideoDubbingSubtitleSources,
@@ -114,9 +118,6 @@ export default function VideoDubbingPage() {
   const [mixerError, setMixerError] = useState(null);
   const [previewError, setPreviewError] = useState(null);
   const [previewStatus, setPreviewStatus] = useState("stopped");
-  const [previewCurrentTime, setPreviewCurrentTime] = useState(0);
-  const [subtitleTimelineCursorTime, setSubtitleTimelineCursorTime] =
-    useState(0);
   const [videoPreviewReady, setVideoPreviewReady] = useState(false);
   const [mediaError, setMediaError] = useState(null);
   const [audioUpdateErrors, setAudioUpdateErrors] = useState({});
@@ -362,7 +363,6 @@ export default function VideoDubbingPage() {
   const srtGenerationRef = useRef(0);
   const activeJobIdRef = useRef(null);
   const characterCardCueVideoIdRef = useRef(null);
-  const subtitleTimelineCursorRef = useRef(0);
   const subtitleTimelineFitRef = useRef(false);
   const subtitleTimelineZoomFocusRef = useRef("playhead");
   const mixerSettingsTimerRef = useRef(null);
@@ -376,6 +376,10 @@ export default function VideoDubbingPage() {
   const previewControllerRef = useRef(null);
   const previewJobIdRef = useRef(null);
   const previewTrackKeyRef = useRef(null);
+  useEffect(
+    () => () => setVideoDubbingPreviewTimes(0, 0),
+    [],
+  );
   useEffect(() => {
     if (!coverEditorFile) {
       setCoverEditorPreviewUrl(null);
@@ -469,8 +473,7 @@ export default function VideoDubbingPage() {
     previewTrackKeyRef.current = null;
     if (updateUi) {
       setPreviewStatus("stopped");
-      setPreviewCurrentTime(0);
-      setSubtitleTimelineCursorTime(0);
+      setVideoDubbingPreviewTimes(0, 0);
       if (previewVideoRef.current && videoPreviewReady) {
         previewVideoRef.current.currentTime = 0;
       }
@@ -487,8 +490,7 @@ export default function VideoDubbingPage() {
     } else if (previewVideoRef.current && videoPreviewReady) {
       previewVideoRef.current.currentTime = seekTo;
     }
-    setPreviewCurrentTime(seekTo);
-    setSubtitleTimelineCursorTime(seekTo);
+    setVideoDubbingPreviewTimes(seekTo);
   };
   const seekSubtitleTimeline = (time) => {
     const sourceDuration =
@@ -503,8 +505,7 @@ export default function VideoDubbingPage() {
         previewVideoRef.current.currentTime = sourceDuration;
       }
       setPreviewStatus("paused");
-      setPreviewCurrentTime(sourceDuration);
-      setSubtitleTimelineCursorTime(seekTo);
+      setVideoDubbingPreviewTimes(sourceDuration, seekTo);
       setVideoWorkspaceTab("preview");
       return;
     }
@@ -714,8 +715,7 @@ export default function VideoDubbingPage() {
           tracks,
           durationSeconds,
           (time) => {
-            setPreviewCurrentTime(time);
-            setSubtitleTimelineCursorTime(time);
+            setVideoDubbingPreviewTimes(time);
             if (time >= durationSeconds - 0.04) {
               setPreviewStatus("stopped");
             }
@@ -6119,17 +6119,6 @@ export default function VideoDubbingPage() {
     ...previewSubtitleCues.map((cue) => cue.endTime),
     ...textOverlays.filter((cue) => !cue.isTitle).map((cue) => cue.endTime),
   );
-  const subtitleTimelineCursor =
-    previewStatus === "playing"
-      ? previewCurrentTime
-      : subtitleTimelineCursorTime;
-  const previewingEndScene =
-    videoWorkspaceTab === "preview" &&
-    Boolean(job?.overlaySettings?.endScene?.enabled) &&
-    Boolean(job?.metadata) &&
-    subtitleTimelineCursor >=
-      (job?.metadata?.durationSeconds ?? Number.POSITIVE_INFINITY);
-  subtitleTimelineCursorRef.current = subtitleTimelineCursor;
   const fitSubtitleTimelineToPanel = () => {
     const container = subtitleTimelineScrollRef.current;
     if (!container) return;
@@ -6225,7 +6214,7 @@ export default function VideoDubbingPage() {
           job.metadata?.durationSeconds || subtitleTimelineDuration,
         );
         const startTime = Math.min(
-          subtitleTimelineCursor,
+          getSubtitleTimelineCursor(),
           Math.max(0, duration - 0.1),
         );
         if (clipboard.kind === "subtitle") {
@@ -6303,7 +6292,6 @@ export default function VideoDubbingPage() {
     previewSubtitleCues,
     job,
     subtitleTimelineDuration,
-    subtitleTimelineCursor,
     updatePreviewSubtitleCues,
     fitSubtitleTimelineToPanel,
   ]);
@@ -6388,7 +6376,7 @@ export default function VideoDubbingPage() {
         return;
       }
       const markerX =
-        (subtitleTimelineCursor / subtitleTimelineDuration) *
+        (getSubtitleTimelineCursor() / subtitleTimelineDuration) *
         subtitleTimelineWidth;
       container.scrollLeft = Math.max(0, markerX - container.clientWidth / 2);
     });
@@ -6406,7 +6394,7 @@ export default function VideoDubbingPage() {
       const container = subtitleTimelineScrollRef.current;
       if (container && !subtitleTimelineFitRef.current) {
         const markerX =
-          (subtitleTimelineCursorRef.current / subtitleTimelineDuration) *
+          (getSubtitleTimelineCursor() / subtitleTimelineDuration) *
           subtitleTimelineWidth;
         const nextScrollLeft = Math.max(0, markerX - container.clientWidth / 2);
         if (Math.abs(container.scrollLeft - nextScrollLeft) > 1) {
@@ -6435,73 +6423,9 @@ export default function VideoDubbingPage() {
     textOverlays,
     DEFAULT_TEXT_TRACK_ID,
   );
-  const activePreviewSubtitle = subtitlesEnabled
-    ? previewSubtitleCues.find(
-        (cue) =>
-          cue.startTime <= previewCurrentTime &&
-          cue.endTime >= previewCurrentTime,
-      )
-    : undefined;
-  const orderedSubtitleAudioInput = [...subtitleAudioInput].sort(
-    (first, second) =>
-      first.startTime - second.startTime || first.index - second.index,
-  );
-  const activeSubtitleAudioIndex = orderedSubtitleAudioInput.findIndex(
-    (item) =>
-      item.startTime <= previewCurrentTime &&
-      item.endTime >= previewCurrentTime,
-  );
-  const activeSubtitleAudioItem =
-    activeSubtitleAudioIndex >= 0
-      ? orderedSubtitleAudioInput[activeSubtitleAudioIndex]
-      : undefined;
-  const previousSubtitleAudioItem =
-    activeSubtitleAudioIndex >= 0
-      ? orderedSubtitleAudioInput[activeSubtitleAudioIndex - 1]
-      : [...orderedSubtitleAudioInput]
-          .reverse()
-          .find((item) => item.startTime < previewCurrentTime);
-  const nextSubtitleAudioItem =
-    activeSubtitleAudioIndex >= 0
-      ? orderedSubtitleAudioInput[activeSubtitleAudioIndex + 1]
-      : orderedSubtitleAudioInput.find(
-          (item) => item.startTime > previewCurrentTime,
-        );
-  const activeSubtitleAudioRow = activeSubtitleAudioItem
-    ? subtitleAudioItems.find(
-        (entry) => entry.id === activeSubtitleAudioItem.id,
-      )
-    : undefined;
-  const activeSubtitleAudio = activeSubtitleAudioItem
-    ? {
-        ...activeSubtitleAudioItem,
-        targetDuration: Math.max(
-          0.1,
-          activeSubtitleAudioItem.endTime - activeSubtitleAudioItem.startTime,
-        ),
-        status: "pending",
-      }
-    : undefined;
-  const previewTextOverlays = textOverlays.map((cue) =>
-    cue.isTitle
-      ? {
-          ...cue,
-          startTime: 0,
-          endTime: job?.metadata?.durationSeconds ?? cue.endTime,
-        }
-      : cue,
-  );
   const titleOverlayIndex = textOverlays.findIndex((cue) => cue.isTitle);
   const titleOverlay =
     titleOverlayIndex >= 0 ? textOverlays[titleOverlayIndex] : undefined;
-  const activePreviewTextItems = previewTextOverlays
-    .map((cue, index) => ({ cue, index }))
-    .filter(
-      ({ cue }) =>
-        cue.enabled !== false &&
-        cue.startTime <= previewCurrentTime &&
-        cue.endTime >= previewCurrentTime,
-    );
   const updateSelectedTextOverlay = (patch) => {
     if (selectedTextOverlay === null) return;
     if (textOverlays[selectedTextOverlay]?.kind === "character-card") {
@@ -6571,7 +6495,7 @@ export default function VideoDubbingPage() {
       job.metadata?.durationSeconds || subtitleTimelineDuration,
     );
     const startTime = Math.min(
-      subtitleTimelineCursor,
+      getSubtitleTimelineCursor(),
       Math.max(0, duration - 0.1),
     );
     const trackStyle =
@@ -6800,7 +6724,7 @@ export default function VideoDubbingPage() {
     const scanRanges = getCharacterCardScanRanges(
       selectedOccurrences?.length
         ? selectedOccurrences.map((occurrence) => occurrence.time)
-        : [subtitleTimelineCursor],
+        : [getSubtitleTimelineCursor()],
       characterCardOcrStartOffset,
       characterCardOcrDuration,
       job.metadata?.durationSeconds ?? 0,
@@ -7475,12 +7399,7 @@ export default function VideoDubbingPage() {
 
   const stageContextValue = {
     acceptCharacterCardReferenceFile,
-    activePreviewSubtitle,
-    activePreviewTextItems,
-    activeSubtitleAudio,
     activeSubtitleAudioFilterCount,
-    activeSubtitleAudioItem,
-    activeSubtitleAudioRow,
     activeTextTrackId,
     addEndSceneText,
     addTextOverlayToTrack,
@@ -7538,19 +7457,15 @@ export default function VideoDubbingPage() {
     logoWidthPercent,
     mixerSettings,
     moveCharacterCardRegion,
-    nextSubtitleAudioItem,
     overlayAlignment,
     pasteCharacterCardReference,
     playMixerPreview,
     playSubtitleAudio,
-    previewCurrentTime,
     previewOverlayScale,
     previewStageRef,
     previewStatus,
     previewSubtitleCues,
     previewVideoRef,
-    previewingEndScene,
-    previousSubtitleAudioItem,
     rebuildMasterFromSubtitleAudio,
     regenerateSubtitleAudio,
     regenerateSubtitleAudioWithDraft,
@@ -7683,7 +7598,6 @@ export default function VideoDubbingPage() {
     subtitleTextCase,
     subtitleTextStyleValue,
     subtitleTimelineFullStyleValue,
-    subtitleTimelineCursor,
     subtitleTimelineDuration,
     subtitleTimelineItems,
     subtitleTimelineLaneEnds,

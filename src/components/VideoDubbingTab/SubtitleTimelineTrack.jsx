@@ -7,7 +7,23 @@ import {
 } from "./helpers";
 
 import { useVideoDubbing } from "./VideoDubbingContext";
+import {
+  useSubtitleTimelineCursor,
+  useSubtitleTimelineCursorSelector,
+} from "./videoDubbingTimeStore";
 import SubtitleAudioTimelineTrack from "../video-dubbing/SubtitleAudioTimelineTrack";
+
+function TimelinePlayhead({ subtitleTimelineDuration, subtitleTimelineWidth }) {
+  const cursor = useSubtitleTimelineCursor();
+  return (
+    <span
+      className="pointer-events-none absolute inset-y-0 z-20 border-l-2 border-rose-400"
+      style={{
+        left: `${(cursor / subtitleTimelineDuration) * subtitleTimelineWidth}px`,
+      }}
+    />
+  );
+}
 
 const vocalsPeaksCache = new Map();
 const ttsPeaksCache = new Map();
@@ -173,7 +189,6 @@ export default function SubtitleTimelineTrack(props) {
     setSelectedTextOverlay,
     startSubtitleTimelineDrag,
     subtitleAudioClips = [],
-    subtitleTimelineCursor,
     subtitleTimelineDuration,
     subtitleTimelineItems,
     subtitleTimelineLaneEnds,
@@ -189,6 +204,17 @@ export default function SubtitleTimelineTrack(props) {
     runMasterEditAction,
     showTtsMasterTimeline,
   } = { ...context, ...props };
+  const activeSubtitleCueIndexes = useSubtitleTimelineCursorSelector((cursor) =>
+    subtitleTimelineItems
+      .filter(({ cue }) => cue.startTime <= cursor && cue.endTime >= cursor)
+      .map(({ index }) => index)
+      .join(","),
+  );
+  const activeSubtitleCueIndexSet = new Set(
+    activeSubtitleCueIndexes
+      ? activeSubtitleCueIndexes.split(",").map(Number)
+      : [],
+  );
 
   const [waveform, setWaveform] = useState({ status: "missing" });
   const [ttsWaveform, setTtsWaveform] = useState({ status: "missing" });
@@ -491,11 +517,9 @@ export default function SubtitleTimelineTrack(props) {
               }}
             />
           ))}
-          <span
-            className="pointer-events-none absolute inset-y-0 z-20 border-l-2 border-rose-400"
-            style={{
-              left: `${(subtitleTimelineCursor / subtitleTimelineDuration) * subtitleTimelineWidth}px`,
-            }}
+          <TimelinePlayhead
+            subtitleTimelineDuration={subtitleTimelineDuration}
+            subtitleTimelineWidth={subtitleTimelineWidth}
           />
           {/* Marquee selection rectangle */}
           {marquee && (
@@ -533,9 +557,7 @@ export default function SubtitleTimelineTrack(props) {
             )}
           </div>
           {subtitleTimelineItems.map(({ cue, index, lane }) => {
-            const active =
-              cue.startTime <= subtitleTimelineCursor &&
-              cue.endTime >= subtitleTimelineCursor;
+            const active = activeSubtitleCueIndexSet.has(index);
             const left =
               (cue.startTime / subtitleTimelineDuration) *
               subtitleTimelineWidth;
@@ -683,11 +705,9 @@ export default function SubtitleTimelineTrack(props) {
             ))}
 
             {/* Playhead đỏ */}
-            <span
-              className="pointer-events-none absolute inset-y-0 z-20 border-l-2 border-rose-400"
-              style={{
-                left: `${(subtitleTimelineCursor / subtitleTimelineDuration) * subtitleTimelineWidth}px`,
-              }}
+            <TimelinePlayhead
+              subtitleTimelineDuration={subtitleTimelineDuration}
+              subtitleTimelineWidth={subtitleTimelineWidth}
             />
 
             {/* Canvas waveform TTS Master */}
@@ -844,11 +864,9 @@ export default function SubtitleTimelineTrack(props) {
               <span className="pointer-events-none sticky left-2 z-0 inline-flex items-center text-[10px] font-bold uppercase tracking-wider text-violet-300/40 select-none">
                 {track.name}
               </span>
-              <span
-                className="pointer-events-none absolute inset-y-0 z-20 border-l-2 border-rose-400"
-                style={{
-                  left: `${(subtitleTimelineCursor / subtitleTimelineDuration) * subtitleTimelineWidth}px`,
-                }}
+              <TimelinePlayhead
+                subtitleTimelineDuration={subtitleTimelineDuration}
+                subtitleTimelineWidth={subtitleTimelineWidth}
               />
               {textOverlays
                 .map((cue, index) => ({

@@ -9,16 +9,17 @@ import {
 import { formatDuration } from "./helpers";
 
 import { useVideoDubbing } from "./VideoDubbingContext";
+import { usePreviewCurrentTime } from "./videoDubbingTimeStore";
 
 export default function PreviewTransportControls(props) {
   const context = useVideoDubbing();
+  const previewCurrentTime = usePreviewCurrentTime();
   const {
     hasPreviewTrack,
     isMasterGenerating,
     isMediaProcessing,
     job,
     playMixerPreview,
-    previewCurrentTime,
     previewStatus,
     previewSubtitleCues,
     rebuildMasterFromSubtitleAudio,

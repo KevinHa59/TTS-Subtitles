@@ -6,6 +6,7 @@ import {
 } from "react";
 import { LoaderCircle, Minus, Plus, Scissors, Volume2, VolumeX, Waves } from "lucide-react";
 import { formatTimelineRulerTime, getNiceTimelineStep } from "./VideoDubbingTab/helpers";
+import { useSubtitleTimelineCursor } from "./VideoDubbingTab/videoDubbingTimeStore";
 import type {
   VideoDubbingMasterEditState,
   VideoDubbingMixerSettings,
@@ -21,7 +22,6 @@ interface AudioTrack {
 interface VideoDubbingAudioTimelineProps {
   jobId: string;
   duration: number;
-  currentTime: number;
   zoom: number;
   onZoomChange: (zoom: number) => void;
   onSeek: (time: number) => void;
@@ -45,6 +45,25 @@ type TrackWaveform = {
 };
 
 const TRACK_HEIGHT = 64;
+
+function AudioTimelinePlayhead({ zoom }: { zoom: number }) {
+  const currentTime = useSubtitleTimelineCursor();
+  return (
+    <div
+      className="pointer-events-none absolute inset-y-0 z-20 w-0.5 bg-rose-400/90"
+      style={{ left: `${currentTime * zoom}px` }}
+    />
+  );
+}
+
+function AudioTimelineTimeReadout({ duration }: { duration: number }) {
+  const currentTime = useSubtitleTimelineCursor();
+  return (
+    <span>
+      {formatTimelineTime(currentTime)} / {formatTimelineTime(duration)}
+    </span>
+  );
+}
 
 function formatTimelineTime(seconds: number): string {
   const wholeSeconds = Math.max(0, Math.floor(seconds));
@@ -80,7 +99,6 @@ function getWaveformPeaks(audioBuffer: AudioBuffer): number[] {
 export default function VideoDubbingAudioTimeline({
   jobId,
   duration,
-  currentTime,
   zoom,
   onZoomChange,
   onSeek,
@@ -350,7 +368,7 @@ export default function VideoDubbingAudioTimeline({
           >
             Gộp thành Master
           </button>
-          <span>{formatTimelineTime(currentTime)} / {formatTimelineTime(timelineDuration)}</span>
+          <AudioTimelineTimeReadout duration={timelineDuration} />
           <button
             type="button"
             onClick={() => onZoomChange(Math.max(8, zoom - 8))}
@@ -512,10 +530,7 @@ export default function VideoDubbingAudioTimeline({
                     </div>
                   );
                 })}
-                <div
-                  className="absolute inset-y-0 z-20 w-0.5 bg-rose-400/90"
-                  style={{ left: `${currentTime * zoom}px` }}
-                />
+                <AudioTimelinePlayhead zoom={zoom} />
                 <div
                   className="absolute inset-0 cursor-ew-resize"
                   onClick={seekFromEvent}

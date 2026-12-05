@@ -3,12 +3,16 @@ import SubtitleOverlayRenderer from "../SubtitleOverlayRenderer";
 import { getOverlayAlignment, getSubtitleTextAlignment } from "./helpers";
 
 import { useVideoDubbing } from "./VideoDubbingContext";
+import {
+  usePreviewCurrentTime,
+  useSubtitleTimelineCursor,
+} from "./videoDubbingTimeStore";
 
 export default function VideoPlayerStage(props) {
   const context = useVideoDubbing();
+  const previewCurrentTime = usePreviewCurrentTime();
+  const subtitleTimelineCursor = useSubtitleTimelineCursor();
   const {
-  activePreviewSubtitle,
-  activePreviewTextItems,
   cancelCharacterCardRegionDraw,
   characterCardDrawMode,
   characterCardRegion,
@@ -21,11 +25,10 @@ export default function VideoPlayerStage(props) {
   logoWidthPercent,
   moveCharacterCardRegion,
   overlayAlignment,
-  previewCurrentTime,
   previewOverlayScale,
   previewStageRef,
   previewVideoRef,
-  previewingEndScene,
+  previewSubtitleCues,
   selectedTextOverlay,
   setPreviewError,
   setVideoPreviewReady,
@@ -51,8 +54,40 @@ export default function VideoPlayerStage(props) {
   subtitlePosition,
   subtitleTextCase,
   subtitleUnderline,
+  subtitlesEnabled,
+  textOverlays,
   videoWorkspaceTab,
 } = { ...context, ...props };
+  const previewingEndScene =
+    videoWorkspaceTab === "preview" &&
+    Boolean(job?.overlaySettings?.endScene?.enabled) &&
+    Boolean(job?.metadata) &&
+    subtitleTimelineCursor >=
+      (job?.metadata?.durationSeconds ?? Number.POSITIVE_INFINITY);
+  const activePreviewSubtitle = subtitlesEnabled
+    ? previewSubtitleCues.find(
+        (cue) =>
+          cue.startTime <= previewCurrentTime &&
+          cue.endTime >= previewCurrentTime,
+      )
+    : undefined;
+  const activePreviewTextItems = textOverlays
+    .map((cue, index) => ({
+      cue: cue.isTitle
+        ? {
+            ...cue,
+            startTime: 0,
+            endTime: job?.metadata?.durationSeconds ?? cue.endTime,
+          }
+        : cue,
+      index,
+    }))
+    .filter(
+      ({ cue }) =>
+        cue.enabled !== false &&
+        cue.startTime <= previewCurrentTime &&
+        cue.endTime >= previewCurrentTime,
+    );
   return (
     <div
       className={`flex justify-center ${videoWorkspaceTab === "preview" ? "" : "hidden"}`}

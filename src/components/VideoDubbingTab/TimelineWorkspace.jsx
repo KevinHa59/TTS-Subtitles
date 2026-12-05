@@ -6,10 +6,7 @@ import { useVideoDubbing } from "./VideoDubbingContext";
 export default function TimelineWorkspace(props) {
   const context = useVideoDubbing();
   const {
-    activeSubtitleAudio,
     activeSubtitleAudioFilterCount,
-    activeSubtitleAudioItem,
-    activeSubtitleAudioRow,
     activeTextTrackId,
     addTextOverlayToTrack,
     adjustSubtitleAudioCueTiming,
@@ -27,10 +24,8 @@ export default function TimelineWorkspace(props) {
     isMediaProcessing,
     job,
     mixerSettings,
-    nextSubtitleAudioItem,
     playSubtitleAudio,
     previewSubtitleCues,
-    previousSubtitleAudioItem,
     rebuildMasterFromSubtitleAudio,
     regenerateSubtitleAudioWithDraft,
     renderSubtitleTimingAdjustment,
@@ -70,7 +65,6 @@ export default function TimelineWorkspace(props) {
     subtitleAudioSyncing,
     subtitleAudioTimingStepMs,
     subtitleFontOptions,
-    subtitleTimelineCursor,
     subtitleTimelineDuration,
     subtitleTimelineItems,
     subtitleTimelineLaneEnds,
@@ -120,7 +114,6 @@ export default function TimelineWorkspace(props) {
         <VideoDubbingAudioTimeline
           jobId={job.id}
           duration={job.metadata?.durationSeconds || 1}
-          currentTime={subtitleTimelineCursor}
           zoom={subtitleTimelineZoom}
           onZoomChange={changeSubtitleTimelineZoom}
           onSeek={seekSubtitleTimeline}

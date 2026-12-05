@@ -1,12 +1,12 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { LoaderCircle, Pause, Play, RefreshCw, Trash2, VolumeX } from "lucide-react";
 
 import { useVideoDubbing } from "./VideoDubbingContext";
+import { usePreviewTimeSelector } from "./videoDubbingTimeStore";
 
 export default function SubtitleAudioList(props) {
   const context = useVideoDubbing();
   const {
-    activeSubtitleAudioItem,
     combineSubtitleAudioCueAbove,
     commitSubtitleAudioCueText,
     deleteSubtitleAudioCue,
@@ -30,6 +30,20 @@ export default function SubtitleAudioList(props) {
     subtitleAudioSyncing,
     trimSubtitleAudioSilence,
   } = { ...context, ...props };
+  const orderedSubtitleAudioInput = useMemo(
+    () =>
+      [...subtitleAudioInput].sort(
+        (first, second) =>
+          first.startTime - second.startTime || first.index - second.index,
+      ),
+    [subtitleAudioInput],
+  );
+  const activeSubtitleAudioItem = usePreviewTimeSelector((previewTime) =>
+    orderedSubtitleAudioInput.find(
+      (item) =>
+        item.startTime <= previewTime && item.endTime >= previewTime,
+    ),
+  );
 
   const containerRef = useRef(null);
 
