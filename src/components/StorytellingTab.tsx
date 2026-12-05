@@ -133,6 +133,7 @@ export default function StorytellingTab({ voices, onOpenCleanupModal }: Storytel
   const masterAudioRef = useRef<HTMLAudioElement | null>(null);
   const previewAudioRef = useRef<HTMLAudioElement | null>(null);
   const [isRemerging, setIsRemerging] = useState<boolean>(false);
+  const [cleanStoryAudio, setCleanStoryAudio] = useState(false);
   const [regeneratingParaIndex, setRegeneratingParaIndex] = useState<number | null>(null);
 
   // 9:16 Mobile Overflow Media Player States
@@ -415,6 +416,7 @@ export default function StorytellingTab({ voices, onOpenCleanupModal }: Storytel
 interface ParsedStoryBlock {
   text: string;
   pauseBefore?: number;
+  characterName?: string;
 }
 
 // Auto-parse raw story text into paragraphs and extract [PAUSE: ns] tags into pauseBefore values
@@ -426,6 +428,7 @@ function parseRawStoryContent(raw: string): ParsedStoryBlock[] {
   let currentLines: string[] = [];
   let pendingPause: number | undefined = undefined;
   let currentPause: number | undefined = undefined;
+  let currentCharacterName: string | undefined;
 
   const flushParagraph = () => {
     if (currentLines.length === 0) return;
@@ -436,10 +439,12 @@ function parseRawStoryContent(raw: string): ParsedStoryBlock[] {
       blocks.push({
         text: fullText,
         pauseBefore: currentPause,
+        characterName: currentCharacterName,
       });
     }
     currentLines = [];
     currentPause = undefined;
+    currentCharacterName = undefined;
   };
 
   for (let i = 0; i < lines.length; i++) {
@@ -461,6 +466,58 @@ function parseRawStoryContent(raw: string): ParsedStoryBlock[] {
     if (trimmed === "") {
       flushParagraph();
       continue;
+    }
+
+    const leadingPauseMatch = trimmed.match(
+      /^\s*\[(?:PAUSE|pause)\s*:\s*([0-9]+(?:\.[0-9]+)?)\s*s?\]\s*(.+)$/i,
+    );
+    const speakerLine = leadingPauseMatch?.[2] || trimmed;
+    const separatorIndex = speakerLine.indexOf("|");
+    if (separatorIndex > 0) {
+      const characterName = speakerLine.slice(0, separatorIndex).trim();
+      const speakerText = speakerLine.slice(separatorIndex + 1).trim();
+      if (characterName && speakerText) {
+        flushParagraph();
+        currentCharacterName = characterName;
+        if (leadingPauseMatch) {
+          currentPause = parseFloat(leadingPauseMatch[1]);
+        } else if (pendingPause !== undefined) {
+          currentPause = pendingPause;
+        }
+        pendingPause = undefined;
+
+        const onlySpeakerPauseMatch = speakerText.match(ONLY_PAUSE_LINE_REGEX);
+        if (onlySpeakerPauseMatch) {
+          pendingPause = parseFloat(onlySpeakerPauseMatch[1]);
+          currentCharacterName = undefined;
+          currentPause = undefined;
+          continue;
+        }
+
+        const speakerStartsWithPauseMatch = speakerText.match(
+          /^\s*\[(?:PAUSE|pause)\s*:\s*([0-9]+(?:\.[0-9]+)?)\s*s?\]\s*(.+)$/i,
+        );
+        if (speakerStartsWithPauseMatch) {
+          currentPause = parseFloat(speakerStartsWithPauseMatch[1]);
+          currentLines.push(speakerStartsWithPauseMatch[2]);
+          flushParagraph();
+          continue;
+        }
+
+        const speakerEndsWithPauseMatch = speakerText.match(
+          /^(.+?)\s*\[(?:PAUSE|pause)\s*:\s*([0-9]+(?:\.[0-9]+)?)\s*s?\]\s*$/i,
+        );
+        if (speakerEndsWithPauseMatch) {
+          currentLines.push(speakerEndsWithPauseMatch[1]);
+          flushParagraph();
+          pendingPause = parseFloat(speakerEndsWithPauseMatch[2]);
+          continue;
+        }
+
+        currentLines.push(speakerText);
+        flushParagraph();
+        continue;
+      }
     }
 
     // 3. Line starts with [PAUSE: ns] followed by text
@@ -520,14 +577,50 @@ function parseRawStoryContent(raw: string): ParsedStoryBlock[] {
       return;
     }
 
-    const defaultCharId = activeStory.characters[0]?.id || "char_default";
+    const updatedCharacters = [...activeStory.characters];
+    const characterIdsByName = new Map<string, string>();
+    const normalizeCharacterName = (name: string) => name.trim().toLocaleLowerCase();
+    for (const character of updatedCharacters) {
+      const key = normalizeCharacterName(character.name);
+      if (!characterIdsByName.has(key)) {
+        characterIdsByName.set(key, character.id);
+      }
+    }
+
+    let addedCharactersCount = 0;
+    for (const block of parsedBlocks) {
+      if (!block.characterName) continue;
+      const key = normalizeCharacterName(block.characterName);
+      if (characterIdsByName.has(key)) continue;
+
+      const colorIndex = updatedCharacters.length % BADGE_COLORS.length;
+      const defaultVoice = voices[0];
+      const newCharacter: StoryCharacter = {
+        id: `char_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+        name: block.characterName,
+        voiceId:
+          defaultVoice?.modelId ||
+          "local:hoaimy-vietnamese-vi-medium-ljkjhi",
+        speakerId: defaultVoice?.speakerId,
+        speed: 1.0,
+        color: BADGE_COLORS[colorIndex].value,
+      };
+      updatedCharacters.push(newCharacter);
+      characterIdsByName.set(key, newCharacter.id);
+      addedCharactersCount += 1;
+    }
+
+    const defaultCharId = updatedCharacters[0]?.id || "char_default";
 
     const newParagraphs: StoryParagraph[] = parsedBlocks.map((block, idx) => {
       const existing = activeStory.paragraphs[idx];
       return {
         id: existing?.id || `p_${Date.now()}_${idx + 1}`,
         index: idx + 1,
-        characterId: existing?.characterId || defaultCharId,
+        characterId: block.characterName
+          ? characterIdsByName.get(normalizeCharacterName(block.characterName)) ||
+            defaultCharId
+          : existing?.characterId || defaultCharId,
         text: block.text,
         pauseBefore: block.pauseBefore,
         status: "pending",
@@ -542,6 +635,7 @@ function parseRawStoryContent(raw: string): ParsedStoryBlock[] {
 
     const updated: Story = {
       ...activeStory,
+      characters: updatedCharacters,
       rawContent: rawText,
       paragraphs: newParagraphs,
       status: "idle",
@@ -550,7 +644,14 @@ function parseRawStoryContent(raw: string): ParsedStoryBlock[] {
 
     setActiveStory(updated);
     setShowRawInput(false);
-    showToast(`Đã tự động chia thành ${newParagraphs.length} đoạn${pauseNote}!`, "success");
+    const characterNote =
+      addedCharactersCount > 0
+        ? `, đã thêm ${addedCharactersCount} nhân vật mới với giọng mặc định`
+        : "";
+    showToast(
+      `Đã tự động chia thành ${newParagraphs.length} đoạn${pauseNote}${characterNote}!`,
+      "success",
+    );
   };
 
   // Add new character
@@ -975,9 +1076,21 @@ function parseRawStoryContent(raw: string): ParsedStoryBlock[] {
     await handleSaveStory();
 
     try {
-      const res = await fetch(`/api/stories/${activeStory.id}/generate`, { method: "POST" });
-      if (!res.ok) throw new Error("Không thể bắt đầu tạo audio.");
-      showToast("Đã bắt đầu tạo audio truyện! Đang xử lý từng đoạn...", "info");
+      const res = await fetch(`/api/stories/${activeStory.id}/generate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ clean: cleanStoryAudio }),
+      });
+      if (!res.ok) {
+        const errorData = await res.json().catch(() => ({}));
+        throw new Error(errorData.error || "Không thể bắt đầu tạo audio.");
+      }
+      showToast(
+        cleanStoryAudio
+          ? "Đã bắt đầu tạo audio truyện với F5-TTS Clean! Đang xử lý từng đoạn..."
+          : "Đã bắt đầu tạo audio truyện! Đang xử lý từng đoạn...",
+        "info",
+      );
       setActiveStory((prev) =>
         prev
           ? {
@@ -1064,6 +1177,7 @@ function parseRawStoryContent(raw: string): ParsedStoryBlock[] {
             text: p.text,
             characterId: p.characterId,
             pauseBefore: p.pauseBefore,
+            clean: cleanStoryAudio,
           }),
         },
       );
@@ -1471,7 +1585,7 @@ function parseRawStoryContent(raw: string): ParsedStoryBlock[] {
                   Dán Nội Dung & Tự Động Chia Đoạn
                 </span>
                 <span className="text-[11px] text-slate-400 hidden sm:inline">
-                  (Dựa trên các dòng trống để chia đoạn)
+                  (Dựa trên dòng trống hoặc Tên nhân vật|nội dung)
                 </span>
               </div>
               <button
@@ -1490,7 +1604,7 @@ function parseRawStoryContent(raw: string): ParsedStoryBlock[] {
                   rows={6}
                   value={rawText}
                   onChange={(e) => setRawText(e.target.value)}
-                  placeholder="Dán toàn bộ kịch bản truyện tại đây. Giữa các đoạn có thể để dòng trống hoặc chèn thẻ [PAUSE: 2s] để tự động thiết lập thời gian đợi trước cho đoạn ngay phía dưới..."
+                  placeholder="Dán toàn bộ kịch bản truyện tại đây. Có thể nhập từng câu theo dạng Tên nhân vật|nội dung; dòng không có dấu | vẫn được chia như cũ. Giữa các đoạn có thể để dòng trống hoặc chèn thẻ [PAUSE: 2s] để thiết lập thời gian đợi trước..."
                   className="w-full bg-slate-950 border border-slate-800 focus:border-amber-500 rounded-xl p-3 text-xs sm:text-sm text-slate-200 focus:outline-none font-mono leading-relaxed resize-y"
                 />
                 <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
@@ -2437,6 +2551,20 @@ function parseRawStoryContent(raw: string): ParsedStoryBlock[] {
                 )}
 
                 {/* NÚT TẠO TOÀN BỘ AUDIO TRUYỆN (Requirement 4) */}
+                <label
+                  className="flex items-center gap-2 px-3 py-2 rounded-xl border border-slate-700 bg-slate-900 text-xs font-semibold text-slate-200 cursor-pointer select-none"
+                  title="Dùng F5-TTS để làm sạch audio sau khi tạo"
+                >
+                  <input
+                    type="checkbox"
+                    checked={cleanStoryAudio}
+                    onChange={(event) =>
+                      setCleanStoryAudio(event.target.checked)
+                    }
+                    className="h-4 w-4 accent-amber-500"
+                  />
+                  <span>Clean</span>
+                </label>
                 <button
                   type="button"
                   disabled={activeStory.status === "running" || activeStory.paragraphs.length === 0}

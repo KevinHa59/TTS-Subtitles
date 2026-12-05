@@ -1,4 +1,11 @@
-import { memo, useMemo, useState } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   ArrowUpFromLine,
   Captions,
@@ -51,6 +58,19 @@ const SubtitleCueRow = memo(
     joinCueAbove,
     deleteCue,
   }) {
+    const [textDraft, setTextDraft] = useState(cue.text);
+    const [translatedTextDraft, setTranslatedTextDraft] = useState(
+      cue.translatedText,
+    );
+
+    useEffect(() => {
+      setTextDraft(cue.text);
+    }, [cue.text]);
+
+    useEffect(() => {
+      setTranslatedTextDraft(cue.translatedText);
+    }, [cue.translatedText]);
+
     return (
       <div
         ref={(element) => {
@@ -95,14 +115,15 @@ const SubtitleCueRow = memo(
         <div>
           <textarea
             aria-label={`Nội dung gốc câu ${index + 1}`}
-            value={cue.text}
+            value={textDraft}
             disabled={translationInProgress}
-            onChange={(event) =>
-              updateCue(itemId, index, {
-                text: event.target.value,
-              })
-            }
-            rows={Math.min(3, Math.max(1, cue.text.split("\n").length))}
+            onChange={(event) => setTextDraft(event.target.value)}
+            onBlur={() => {
+              if (textDraft !== cue.text) {
+                updateCue(itemId, index, { text: textDraft });
+              }
+            }}
+            rows={Math.min(3, Math.max(1, textDraft.split("\n").length))}
             style={{ background: bgDefault }}
             className="w-full resize-y text-[10px] font-normal leading-relaxed text-slate-100 outline-none focus:border-cyan-500/60 disabled:opacity-60 pt-1 px-1"
           />
@@ -111,15 +132,23 @@ const SubtitleCueRow = memo(
         {/* Bản dịch */}
         <div>
           <textarea
-            value={cue.translatedText}
+            value={translatedTextDraft}
             disabled={translationInProgress}
             size="small"
             onChange={(event) =>
-              updateCue(itemId, index, {
-                translatedText: event.target.value,
-              })
+              setTranslatedTextDraft(event.target.value)
             }
-            rows={Math.min(3, Math.max(1, cue.translatedText.split("\n").length))}
+            onBlur={() => {
+              if (translatedTextDraft !== cue.translatedText) {
+                updateCue(itemId, index, {
+                  translatedText: translatedTextDraft,
+                });
+              }
+            }}
+            rows={Math.min(
+              3,
+              Math.max(1, translatedTextDraft.split("\n").length),
+            )}
             placeholder="Nhập hoặc sửa…"
             style={{ background: bgDefault }}
             className="w-full resize-y text-[10px] font-normal leading-relaxed text-slate-100 outline-none focus:border-cyan-500/60 disabled:opacity-60 pt-1 px-1"
@@ -198,6 +227,40 @@ function SubtitleList({
   onRawClick,
 }) {
   const theme = useTheme();
+  const rowHandlersRef = useRef({
+    selectCue,
+    updateCue,
+    mergeCueAbove,
+    joinCueAbove,
+    deleteCue,
+  });
+  rowHandlersRef.current = {
+    selectCue,
+    updateCue,
+    mergeCueAbove,
+    joinCueAbove,
+    deleteCue,
+  };
+  const selectCueForRow = useCallback(
+    (...args) => rowHandlersRef.current.selectCue(...args),
+    [],
+  );
+  const updateCueForRow = useCallback(
+    (...args) => rowHandlersRef.current.updateCue(...args),
+    [],
+  );
+  const mergeCueAboveForRow = useCallback(
+    (...args) => rowHandlersRef.current.mergeCueAbove?.(...args),
+    [],
+  );
+  const joinCueAboveForRow = useCallback(
+    (...args) => rowHandlersRef.current.joinCueAbove?.(...args),
+    [],
+  );
+  const deleteCueForRow = useCallback(
+    (...args) => rowHandlersRef.current.deleteCue?.(...args),
+    [],
+  );
   const [filterAnchorEl, setFilterAnchorEl] = useState(null);
   const [toolsAnchorEl, setToolsAnchorEl] = useState(null);
   const [filterTarget, setFilterTarget] = useState("original"); // "original" | "translated"
@@ -565,11 +628,11 @@ function SubtitleList({
                 translationInProgress={translationInProgress}
                 bgDefault={theme.palette.background.default}
                 subtitleCueElementsRef={subtitleCueElementsRef}
-                selectCue={selectCue}
-                updateCue={updateCue}
-                mergeCueAbove={mergeCueAbove}
-                joinCueAbove={joinCueAbove}
-                deleteCue={deleteCue}
+                selectCue={selectCueForRow}
+                updateCue={updateCueForRow}
+                mergeCueAbove={mergeCueAboveForRow}
+                joinCueAbove={joinCueAboveForRow}
+                deleteCue={deleteCueForRow}
               />
             ))}
           </div>

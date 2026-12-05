@@ -2271,6 +2271,9 @@ export default function SubtitleEditorPage({
                   selectedItem && updateCue(selectedItem.id, index, patch)
                 }
                 onCueSelect={selectCue}
+                onDeleteCue={(index) =>
+                  selectedItem && deleteCue(selectedItem.id, index)
+                }
                 onSeek={seekVideo}
                 onAddCue={addSubtitleCue}
               />

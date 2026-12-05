@@ -30,11 +30,14 @@ import {
   CheckCircle2Icon,
   DownloadIcon,
   FolderOpenIcon,
+  ListPlusIcon,
   PlayIcon,
+  PlusIcon,
   RefreshCwIcon,
   Trash2Icon,
 } from "lucide-react";
 import theme from "@/src/theme";
+import ButtonPopup from "../customs/ButtonPopup";
 
 const panelSx = {
   //   border: "1px solid rgba(148, 163, 184, 0.16)",
@@ -75,6 +78,7 @@ export default function CreateDataset(props) {
     isExtension: false,
     clipNumberOffset: 0,
   });
+  const sourceTextRef = useRef("");
   const generationRequestRef = useRef(false);
   const previewAudioRef = useRef(null);
 
@@ -263,7 +267,7 @@ export default function CreateDataset(props) {
   }, [jobId, refreshDatasets]);
 
   const handleSplitText = () => {
-    const newSegments = sourceText
+    const newSegments = sourceTextRef.current
       .split(/\r?\n/)
       .map((line) => line.trim())
       .filter(Boolean);
@@ -282,6 +286,8 @@ export default function CreateDataset(props) {
     ]);
     setError("");
     setSuccess(`Đã thêm ${newSegments.length} đoạn vào danh sách.`);
+    // setSourceText("");
+    sourceTextRef.current = "";
   };
 
   const handleLoadDataset = async (datasetId) => {
@@ -624,15 +630,19 @@ export default function CreateDataset(props) {
                 {datasets.map((dataset) => (
                   <Paper
                     key={dataset.id}
-                    sx={{
+                    sx={(theme) => ({
                       ...panelSx,
                       p: 1,
                       cursor: "pointer",
-                      background:
+                      backgroundColor:
                         loadedDatasetId === dataset.id
                           ? "rgba(99, 102, 241, 0.12)"
-                          : "inherit",
-                    }}
+                          : theme.palette.background.default,
+
+                      "&:hover": {
+                        backgroundColor: "rgba(99, 102, 241, 0.08)",
+                      },
+                    })}
                     onClick={() => handleLoadDataset(dataset.id)}
                   >
                     <Stack>
@@ -650,52 +660,35 @@ export default function CreateDataset(props) {
                           alignItems="center"
                           minWidth={0}
                         >
-                          <Typography variant="button" fontWeight="bold" noWrap>
+                          <Typography
+                            variant="button"
+                            fontWeight="bold"
+                            noWrap
+                            sx={(theme) => ({
+                              color:
+                                loadedDatasetId === dataset.id
+                                  ? theme.palette.success.main
+                                  : "inherit",
+                            })}
+                          >
                             {dataset.voiceName || dataset.id}
                           </Typography>
-                          {/* {loadedDatasetId === dataset.id && (
-                            <Chip
-                              label="Đang mở"
-                              size="small"
-                              color="success"
-                            />
-                          )} */}
                         </Stack>
                         <Stack direction="row" spacing={0.5} flexShrink={0}>
-                          {/* <Button
-                            size="small"
-                            startIcon={
-                              loadingDatasetId === dataset.id ? (
-                                <CircularProgress size={14} />
-                              ) : (
-                                <FolderOpenIcon size={16} />
-                              )
-                            }
-                            onClick={() => handleLoadDataset(dataset.id)}
-                            disabled={
-                              isGenerating ||
-                              Boolean(loadingDatasetId) ||
-                              Boolean(deletingDatasetId)
-                            }
-                            sx={{ textTransform: "none" }}
-                          >
-                            Mở
-                          </Button> */}
-                          <Button
+                          <IconButton
                             component="a"
                             href={`/api/dataset/${encodeURIComponent(dataset.id)}/export-zip`}
                             download
                             variant="outlined"
                             size="small"
-                            startIcon={<DownloadIcon size={16} />}
                             sx={{
                               color: "#c7d2fe",
                               borderColor: "rgba(129, 140, 248, 0.5)",
                               textTransform: "none",
                             }}
                           >
-                            ZIP
-                          </Button>
+                            <DownloadIcon size={16} />
+                          </IconButton>
                           <IconButton
                             aria-label={`Xóa dataset ${dataset.voiceName || dataset.id}`}
                             title="Xóa dataset"
@@ -762,87 +755,99 @@ export default function CreateDataset(props) {
         }}
       >
         <Stack sx={{ gap: 2, height: "100%", overflow: "hidden" }}>
-          <Paper sx={{ p: { xs: 1.5, md: 2 }, height: "280px" }}>
-            <Stack spacing={1.5}>
-              <Typography variant="subtitle1" sx={{ fontWeight: "bold" }}>
-                Văn bản đầu vào
-              </Typography>
-              <TextField
-                multiline
-                rows={5}
-                // maxRows={12}
-                fullWidth
-                value={sourceText}
-                onChange={(event) => setSourceText(event.target.value)}
-                placeholder={
-                  "Nhập văn bản, mỗi dòng là một đoạn sẽ tạo thành clip riêng..."
-                }
-                sx={{
-                  "& .MuiInputBase-root": {
-                    color: "#e2e8f0",
-                    alignItems: "flex-start",
-                    bgcolor: "rgba(2, 6, 23, 0.55)",
-                  },
-                  "& .MuiOutlinedInput-notchedOutline": {
-                    borderColor: "rgba(148, 163, 184, 0.28)",
-                  },
-                  "& textarea::placeholder": { color: "#64748b", opacity: 1 },
-                }}
-              />
-              <Stack
-                direction={{ xs: "column", sm: "row" }}
-                spacing={1}
-                alignItems={{ sm: "center" }}
-              >
-                <Button
+          <Paper
+            sx={{
+              display: "flex",
+              flexDirection: "column",
+              p: { xs: 1.5, md: 2 },
+              flex: 1,
+              overflow: "hidden",
+              position: "relative",
+              gap: 1,
+            }}
+          >
+            <Stack
+              direction={"row"}
+              sx={{ alignItems: "center", justifyContent: "space-between" }}
+            >
+              <Stack direction={"row"} sx={{ gap: 1, alignItems: "center" }}>
+                <ButtonPopup
+                  label={<PlusIcon size={16} />}
                   variant="outlined"
-                  onClick={handleSplitText}
-                  disabled={!sourceText.trim()}
-                  sx={{
-                    color: "#c7d2fe",
-                    borderColor: "rgba(129, 140, 248, 0.55)",
-                    textTransform: "none",
+                  paperSx={{
+                    width: {
+                      xs: "80vw",
+                      md: "1000px",
+                    },
                   }}
                 >
-                  Tách Đoạn
-                </Button>
-                <Button
-                  variant="contained"
-                  onClick={handleGenerateDataset}
-                  disabled={
-                    isGenerating ||
-                    segments.length === 0 ||
-                    (Boolean(loadedDatasetId) && newSegmentCount === 0) ||
-                    !selectedVoiceOption?.hasLocalFile
-                  }
-                  sx={{ bgcolor: "#4f46e5", textTransform: "none" }}
-                >
-                  {isGenerating
-                    ? "Đang tạo Dataset..."
-                    : loadedDatasetId
-                      ? "Mở rộng Dataset"
-                      : "Tạo Dataset"}
-                </Button>
-                {isGenerating && (
-                  <Button
-                    variant="outlined"
-                    onClick={handleStopAndSave}
-                    disabled={
-                      !jobId ||
-                      isRequestingStop ||
-                      Boolean(job?.stopRequested)
-                    }
-                    sx={{
-                      color: "#fbbf24",
-                      borderColor: "rgba(251, 191, 36, 0.6)",
-                      textTransform: "none",
-                    }}
-                  >
-                    {isRequestingStop || job?.stopRequested
-                      ? "Đang dừng..."
-                      : "Dừng & Lưu Dataset"}
-                  </Button>
-                )}
+                  {({ close }) => {
+                    return (
+                      <Stack spacing={1.5}>
+                        <Typography
+                          variant="subtitle1"
+                          sx={{ fontWeight: "bold" }}
+                        >
+                          Văn bản đầu vào
+                        </Typography>
+                        <TextField
+                          multiline
+                          rows={20}
+                          // maxRows={12}
+                          fullWidth
+                          // value={sourceText}
+                          defaultValue={""}
+                          onChange={(event) =>
+                            // setSourceText(event.target.value)
+                            (sourceTextRef.current = event.target.value)
+                          }
+                          placeholder={
+                            "Nhập văn bản, mỗi dòng là một đoạn sẽ tạo thành clip riêng..."
+                          }
+                          sx={{
+                            "& .MuiInputBase-root": {
+                              color: "#e2e8f0",
+                              alignItems: "flex-start",
+                              bgcolor: "rgba(2, 6, 23, 0.55)",
+                            },
+                            "& .MuiOutlinedInput-notchedOutline": {
+                              borderColor: "rgba(148, 163, 184, 0.28)",
+                            },
+                            "& textarea::placeholder": {
+                              color: "#64748b",
+                              opacity: 1,
+                            },
+                          }}
+                        />
+                        <Stack
+                          direction={{ xs: "column", sm: "row" }}
+                          spacing={1}
+                          alignItems={{ sm: "center" }}
+                        >
+                          <Button
+                            variant="outlined"
+                            onClick={() => {
+                              if (sourceTextRef.current.trim()) {
+                                handleSplitText();
+                              }
+                              close();
+                            }}
+                            sx={{
+                              color: "#c7d2fe",
+                              borderColor: "rgba(129, 140, 248, 0.55)",
+                              textTransform: "none",
+                            }}
+                          >
+                            Tách Đoạn
+                          </Button>
+                        </Stack>
+                      </Stack>
+                    );
+                  }}
+                </ButtonPopup>
+                <Typography variant="subtitle1" sx={{ fontWeight: "bold" }}>
+                  Danh sách đoạn
+                </Typography>
                 <Chip
                   label={`${segments.length} đoạn · ${newSegmentCount} chưa có audio`}
                   size="small"
@@ -851,92 +856,28 @@ export default function CreateDataset(props) {
                     bgcolor: "rgba(100, 116, 139, 0.22)",
                   }}
                 />
-                {isGenerating && <CircularProgress size={20} />}
-              </Stack>
-            </Stack>
-          </Paper>
-
-          <Paper
-            sx={{
-              p: { xs: 1.5, md: 2 },
-              flex: 1,
-              overflow: "hidden",
-              position: "relative",
-            }}
-          >
-            <Stack
-              direction="row"
-              sx={{
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: 1,
-              }}
-            >
-              <Stack direction={"row"} sx={{ gap: 1, alignItems: "center" }}>
-                <Typography variant="subtitle1" sx={{ fontWeight: "bold" }}>
-                  Danh sách đoạn
-                </Typography>
-                <Chip
-                  size="small"
-                  label={segments.length}
-                  sx={{ color: "#c7d2fe", bgcolor: "rgba(99, 102, 241, 0.18)" }}
-                />
-              </Stack>
-              <Stack
-                component={Paper}
-                sx={{ position: "absolute", top: 10, right: 30, padding: 1 }}
-              >
-                {(error || success) && (
-                  <Alert
-                    severity={error ? "error" : "success"}
-                    onClose={() => {
-                      setError("");
-                      setSuccess("");
-                    }}
-                  >
-                    {error || success}
-                  </Alert>
-                )}
-
-                {job && (
-                  <Paper sx={{ ...panelSx }}>
-                    <Stack spacing={1}>
-                      <Stack
-                        direction="row"
-                        justifyContent="space-between"
-                        spacing={2}
-                      >
-                        <Typography variant="body2">{job.message}</Typography>
-                        <Typography variant="body2" color="#a5b4fc">
-                          {job.completedClips}/{job.totalClips}
-                        </Typography>
-                      </Stack>
-                      <LinearProgress
-                        variant="determinate"
-                        value={job.progressPercent || 0}
-                        sx={{
-                          height: 7,
-                          borderRadius: 5,
-                          bgcolor: "rgba(100, 116, 139, 0.28)",
-                          "& .MuiLinearProgress-bar": { bgcolor: "#818cf8" },
-                        }}
-                      />
-                    </Stack>
-                  </Paper>
-                )}
               </Stack>
             </Stack>
 
             {segments.length === 0 ? (
-              <Stack sx={{ ...panelSx, p: 3, textAlign: "center" }}>
-                <Typography color="#94a3b8">
+              <Paper
+                sx={(theme) => ({
+                  height: "calc(100% - 100px)",
+                  overflowY: "auto",
+                  padding: 1,
+                  background: theme.palette.background.default,
+                })}
+              >
+                <Typography
+                  sx={{ color: "rgba(255,255,255,0.5)", textAlign: "center" }}
+                >
                   Các đoạn văn sẽ xuất hiện ở đây sau khi nhấn “Tách Đoạn”.
                 </Typography>
-              </Stack>
+              </Paper>
             ) : (
               <Paper
                 sx={(theme) => ({
-                  height: "calc(100% - 20px)",
+                  height: "calc(100% - 100px)",
                   overflowY: "auto",
                   background: theme.palette.background.default,
                 })}
@@ -1021,6 +962,115 @@ export default function CreateDataset(props) {
                 ))}
               </Paper>
             )}
+
+            <Paper
+              sx={(theme) => {
+                return {
+                  height: "50px",
+                  display: "flex",
+                  alignItems: "center",
+                  background: theme.palette.background.default,
+                  overflow: "hidden",
+                  position: "relative",
+                };
+              }}
+            >
+              <Stack
+                direction={"row"}
+                sx={{
+                  width: "100%",
+                  height: "100%",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  zIndex: 2,
+                }}
+              >
+                <Stack sx={{ padding: 1 }}>
+                  {job && (
+                    <Stack sx={{ height: "100%" }}>
+                      <Stack direction="row" spacing={2} sx={{ width: "100%" }}>
+                        <Typography variant="body2">{job.message}</Typography>
+                        <Typography variant="body2" color="#a5b4fc">
+                          {job.completedClips}/{job.totalClips}
+                        </Typography>
+                      </Stack>
+                      {(error || success) && (
+                        <Typography
+                          color={error ? "error" : "success"}
+                          variant="body2"
+                        >
+                          {error || success}
+                        </Typography>
+                      )}
+                    </Stack>
+                  )}
+                </Stack>
+                <Stack
+                  direction={"row"}
+                  sx={{ gap: 1, alignItems: "center", paddingRight: 1 }}
+                >
+                  <Button
+                    variant="contained"
+                    color="warning"
+                    onClick={handleGenerateDataset}
+                    startIcon={
+                      isGenerating ? <CircularProgress size={20} /> : ""
+                    }
+                    disabled={
+                      isGenerating ||
+                      segments.length === 0 ||
+                      (Boolean(loadedDatasetId) && newSegmentCount === 0) ||
+                      !selectedVoiceOption?.hasLocalFile
+                    }
+                    // sx={{ bgcolor: "#4f46e5", textTransform: "none" }}
+                  >
+                    {isGenerating
+                      ? "Đang tạo Dataset..."
+                      : loadedDatasetId
+                        ? "Mở rộng Dataset"
+                        : "Tạo Dataset"}
+                  </Button>
+                  {isGenerating && (
+                    <Button
+                      variant="outlined"
+                      onClick={handleStopAndSave}
+                      disabled={
+                        !jobId ||
+                        isRequestingStop ||
+                        Boolean(job?.stopRequested)
+                      }
+                      sx={{
+                        color: "#fbbf24",
+                        borderColor: "rgba(251, 191, 36, 0.6)",
+                        textTransform: "none",
+                      }}
+                    >
+                      {isRequestingStop || job?.stopRequested
+                        ? "Đang dừng..."
+                        : "Dừng & Lưu Dataset"}
+                    </Button>
+                  )}
+                </Stack>
+              </Stack>
+              {job && (
+                <LinearProgress
+                  variant="determinate"
+                  value={job.progressPercent || 0}
+                  sx={{
+                    height: "100%",
+                    position: "absolute",
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    zIndex: 1,
+                    // borderRadius: 5,
+                    border: "1px solid rgba(148, 163, 184, 0.35)",
+                    bgcolor: "transparent",
+                    "& .MuiLinearProgress-bar": { bgcolor: "#818df83f" },
+                  }}
+                />
+              )}
+            </Paper>
           </Paper>
         </Stack>
       </Stack>

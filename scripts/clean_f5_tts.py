@@ -3,8 +3,78 @@
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
+
+
+def reference_text_for_audio(text, audio_duration, max_reference_seconds=10.0):
+    text = text.strip()
+    text_bytes = len(text.encode("utf-8"))
+    if not text or audio_duration <= max_reference_seconds:
+        return text
+
+    max_prefix_bytes = max(
+        1, int(text_bytes * max_reference_seconds / audio_duration)
+    )
+    sentence_ends = [
+        match.end()
+        for match in re.finditer(r"[.!?。！？;；:：]+(?:\s+|$)", text)
+        if len(text[: match.end()].strip().encode("utf-8")) <= max_prefix_bytes
+    ]
+    if sentence_ends:
+        end = sentence_ends[-1]
+    else:
+        word_ends = [
+            match.end()
+            for match in re.finditer(r"\S+", text)
+            if len(text[: match.end()].encode("utf-8")) <= max_prefix_bytes
+        ]
+        if word_ends:
+            end = word_ends[-1]
+        else:
+            end = 0
+            prefix_bytes = 0
+            for index, character in enumerate(text):
+                character_bytes = len(character.encode("utf-8"))
+                if prefix_bytes + character_bytes > max_prefix_bytes:
+                    break
+                prefix_bytes += character_bytes
+                end = index + 1
+
+    return text[:end].strip() or text[:1]
+
+
+def prepare_reference_audio(reference_path, output_path, text, soundfile):
+    audio_info = soundfile.info(str(reference_path))
+    audio_duration = audio_info.frames / audio_info.samplerate
+    reference_text = reference_text_for_audio(text, audio_duration)
+    if audio_duration <= 10.0:
+        return reference_path, reference_text
+
+    text_bytes = len(text.encode("utf-8"))
+    reference_duration = min(
+        10.0,
+        audio_duration
+        * len(reference_text.encode("utf-8"))
+        / max(1, text_bytes),
+    )
+    reference_samples, sample_rate = soundfile.read(
+        str(reference_path),
+        dtype="float32",
+        always_2d=True,
+    )
+    sample_count = min(
+        len(reference_samples),
+        max(1, round(reference_duration * sample_rate)),
+    )
+    clipped_reference_path = output_path.with_name("reference-short.wav")
+    soundfile.write(
+        str(clipped_reference_path),
+        reference_samples[:sample_count],
+        sample_rate,
+    )
+    return clipped_reference_path, reference_text
 
 
 def main():
@@ -81,9 +151,16 @@ def main():
                     )
 
                 output_path.parent.mkdir(parents=True, exist_ok=True)
+                reference_path, reference_text = prepare_reference_audio(
+                    reference_path,
+                    output_path,
+                    text,
+                    soundfile,
+                )
+
                 _, sample_rate, _ = model.infer(
                     ref_file=str(reference_path),
-                    ref_text=text,
+                    ref_text=reference_text,
                     gen_text=text,
                     nfe_step=16 if str(model.device) in ("cpu", "xpu") else 32,
                     file_wave=str(output_path),

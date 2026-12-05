@@ -31,6 +31,7 @@ voice-server/OpenVoice/checkpoints_v2/
 voice-server/OpenVoice/profiles/
 voice-server/OpenVoice/outputs/
 voice-server/OpenVoice/tmp/
+widgets/
 
 # Model checkpoints & heavy binaries
 models/

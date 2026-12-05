@@ -4,10 +4,11 @@ import {
   useMemo,
   useRef,
   useState,
+  type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
   type RefObject,
 } from "react";
-import { CirclePlus, Minus, Plus, Waves } from "lucide-react";
+import { CirclePlus, Focus, Minus, Plus, Trash2, Waves } from "lucide-react";
 import type { EditableSubtitleCue } from "../../utils/subtitleEditor";
 import { Paper, Stack, Typography } from "@mui/material";
 
@@ -24,6 +25,7 @@ type SubtitleTimelineProps = {
   disabled?: boolean;
   onCueChange: (index: number, patch: Partial<EditableSubtitleCue>) => void;
   onCueSelect: (index: number) => void;
+  onDeleteCue: (index: number) => void;
   onSeek: (time: number) => void;
   onAddCue: () => void;
 };
@@ -76,6 +78,7 @@ export default function SubtitleTimeline({
   disabled = false,
   onCueChange,
   onCueSelect,
+  onDeleteCue,
   onSeek,
   onAddCue,
 }: SubtitleTimelineProps) {
@@ -259,27 +262,6 @@ export default function SubtitleTimeline({
   };
 
   useEffect(() => {
-    if (isPlaying) return;
-    if (dragRef.current || seekPointerIdRef.current !== null) return;
-    const container = scrollRef.current;
-    if (!container || viewportWidth <= 0) return;
-
-    const playheadX = Math.max(
-      0,
-      Math.min(timelineWidth, currentTime * pixelsPerSecond),
-    );
-    const maxScroll = Math.max(0, timelineWidth - viewportWidth);
-    const targetScrollLeft = Math.max(
-      0,
-      Math.min(maxScroll, playheadX - viewportWidth / 2),
-    );
-    if (Math.abs(container.scrollLeft - targetScrollLeft) >= 1) {
-      container.scrollLeft = targetScrollLeft;
-      setScrollLeft(targetScrollLeft);
-    }
-  }, [currentTime, isPlaying, pixelsPerSecond, timelineWidth, viewportWidth]);
-
-  useEffect(() => {
     if (!isPlaying) return;
     const video = videoRef?.current;
     const container = scrollRef.current;
@@ -438,6 +420,7 @@ export default function SubtitleTimeline({
     event.preventDefault();
     event.stopPropagation();
     event.currentTarget.setPointerCapture(event.pointerId);
+    event.currentTarget.closest<HTMLElement>("[data-cue-block]")?.focus();
     dragRef.current = {
       cueIndex,
       mode,
@@ -498,8 +481,51 @@ export default function SubtitleTimeline({
     );
   };
 
+  const focusPlayhead = () => {
+    const container = scrollRef.current;
+    if (!container || viewportWidth <= 0) return;
+
+    const playheadX = Math.max(
+      0,
+      Math.min(timelineWidth, currentTime * pixelsPerSecond),
+    );
+    const maxScroll = Math.max(0, timelineWidth - viewportWidth);
+    const targetScrollLeft = Math.max(
+      0,
+      Math.min(maxScroll, playheadX - viewportWidth / 2),
+    );
+    container.scrollLeft = targetScrollLeft;
+    setScrollLeft(targetScrollLeft);
+  };
+
+  const handleTimelineKeyDown = (
+    event: ReactKeyboardEvent<HTMLElement>,
+  ) => {
+    if (
+      event.key !== "Delete" ||
+      disabled ||
+      selectedCueIndex < 0 ||
+      selectedCueIndex >= cues.length
+    ) {
+      return;
+    }
+    const target = event.target as HTMLElement;
+    if (
+      target.closest(
+        "input, textarea, select, button, [contenteditable='true']",
+      )
+    ) {
+      return;
+    }
+    event.preventDefault();
+    onDeleteCue(selectedCueIndex);
+  };
+
   return (
-    <section className="overflow-hidden rounded-none border-t border-slate-800  shadow-none">
+    <section
+      onKeyDown={handleTimelineKeyDown}
+      className="overflow-hidden rounded-none border-t border-slate-800 shadow-none"
+    >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-3 py-2">
         <div className="flex items-center gap-2">
           <Waves className="h-3.5 w-3.5 text-cyan-300" />
@@ -510,6 +536,31 @@ export default function SubtitleTimeline({
           </span>
         </div>
         <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={focusPlayhead}
+            disabled={disabled || isPlaying}
+            aria-label="Focus playhead trong timeline"
+            title="Focus playhead trong timeline"
+            className="mr-1 inline-flex items-center gap-1 rounded-none border border-slate-700 px-2 py-1 text-[10px] text-slate-300 hover:border-cyan-500/50 hover:text-cyan-200 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+          >
+            <Focus className="h-3 w-3" />
+            Focus
+          </button>
+          <button
+            type="button"
+            onClick={() => onDeleteCue(selectedCueIndex)}
+            disabled={
+              disabled ||
+              selectedCueIndex < 0 ||
+              selectedCueIndex >= cues.length
+            }
+            aria-label="Xóa cue phụ đề đã chọn"
+            title="Xóa cue phụ đề đã chọn (Delete)"
+            className="mr-1 rounded-none border border-rose-500/30 bg-rose-500/10 p-1 text-rose-200 hover:border-rose-400 hover:bg-rose-500/20 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+          </button>
           {onFpsChange && (
             <label
               className="mr-2 flex items-center gap-1 text-[10px] text-slate-400"

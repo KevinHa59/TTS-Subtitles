@@ -1,18 +1,18 @@
 import React from "react";
-import StorytellingTab from "../StorytellingTab";
-import BgmGeneratorTab from "../BgmGeneratorTab";
-import VoiceClonePage from "../VoiceClonePage";
-import VideoDubbingTab from "../VideoDubbingTab";
-import SubtitleOcrPage from "../SubtitleOcrPage";
-import SubtitleEditorPage from "../SubtitleEditorPage";
-import SrtFromTextPage from "../SrtFromTextPage";
-import JoinSplitVideoPage from "../JoinSplitVideoPage";
-import FileTransferPage from "../FileTransferPage";
-import ThemePlayground from "../ThemePlayground";
+const StorytellingTab = React.lazy(() => import("../StorytellingTab"));
+const BgmGeneratorTab = React.lazy(() => import("../BgmGeneratorTab"));
+const VoiceClonePage = React.lazy(() => import("../VoiceClonePage"));
+const VideoDubbingTab = React.lazy(() => import("../VideoDubbingTab"));
+const SubtitleOcrPage = React.lazy(() => import("../SubtitleOcrPage"));
+const SubtitleEditorPage = React.lazy(() => import("../SubtitleEditorPage"));
+const SrtFromTextPage = React.lazy(() => import("../SrtFromTextPage"));
+const JoinSplitVideoPage = React.lazy(() => import("../JoinSplitVideoPage"));
+const FileTransferPage = React.lazy(() => import("../FileTransferPage"));
+const ThemePlayground = React.lazy(() => import("../ThemePlayground"));
 import { VoiceEffectsPage } from "./constants";
-import SingleTtsTab from "./SingleTtsTab";
 import SubtitlesTab from "./SubtitlesTab";
-import VoiceBlend from "../VoiceBlend";
+const SingleTtsTab = React.lazy(() => import("./SingleTtsTab"));
+const VoiceBlend = React.lazy(() => import("../VoiceBlend"));
 
 export default function Content({
   activeJob,
@@ -132,6 +132,16 @@ export default function Content({
   videoDurationStr,
   voices,
 }) {
+  const [hasVisitedVideoDubbing, setHasVisitedVideoDubbing] = React.useState(
+    activeTab === "video-dubbing",
+  );
+
+  React.useEffect(() => {
+    if (activeTab === "video-dubbing") {
+      setHasVisitedVideoDubbing(true);
+    }
+  }, [activeTab]);
+
   return (
     <main className="flex-1 min-h-0 w-full overflow-hidden flex flex-col p-0 m-0 max-w-none">
       {/* ========================================================= */}
@@ -342,25 +352,27 @@ export default function Content({
       {activeTab === "voice-effects" && (
         <div className="flex-1 min-h-0 w-full overflow-hidden flex flex-col">
           <React.Suspense
-            fallback={
-              <div className="p-8 text-center text-sm text-slate-400">
-                Đang tải trang Voice Effects...
-              </div>
-            }
+            fallback={null}
           >
             <VoiceEffectsPage />
           </React.Suspense>
         </div>
       )}
-      <div
-        className={
-          activeTab === "video-dubbing"
-            ? "flex-1 min-h-0 w-full overflow-hidden flex flex-col"
-            : "hidden"
-        }
-      >
-        <VideoDubbingTab />
-      </div>
+      {hasVisitedVideoDubbing && (
+        <div
+          className={
+            activeTab === "video-dubbing"
+              ? "flex-1 min-h-0 w-full overflow-hidden flex flex-col"
+              : "hidden"
+          }
+        >
+          <React.Suspense
+            fallback={null}
+          >
+            <VideoDubbingTab />
+          </React.Suspense>
+        </div>
+      )}
     </main>
   );
 }

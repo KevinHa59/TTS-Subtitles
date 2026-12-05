@@ -121,6 +121,7 @@ import { JoinAudioManager } from "./joinAudioManager";
 import { createJoinAudioRouter } from "./joinAudioRoutes";
 import { JoinSplitVideoManager } from "./joinSplitVideoManager";
 import { createJoinSplitVideoRouter } from "./joinSplitVideoRoutes";
+import { createHongguoRouter } from "./src/routes/hongguoRoutes";
 import { VideoDubbingPipelineCoordinator } from "./videoDubbingPipeline";
 import { VideoDubbingMediaCoordinator } from "./videoDubbingMedia";
 import { VideoDubbingSeparationCoordinator } from "./videoDubbingSeparation";
@@ -313,15 +314,36 @@ function resolveFfprobePath(): string {
   return "ffprobe";
 }
 
-function checkFfmpegAvailable(): boolean {
-  try {
-    const res = spawnSync(resolveFfmpegPath(), ["-version"], {
-      stdio: "ignore",
-    });
-    return res.status === 0;
-  } catch {
-    return false;
-  }
+function checkCommandAvailable(
+  command: string,
+  args: string[],
+): Promise<boolean> {
+  return new Promise((resolve) => {
+    let settled = false;
+    let timeout: NodeJS.Timeout | undefined;
+    const finish = (available: boolean) => {
+      if (settled) return;
+      settled = true;
+      if (timeout) clearTimeout(timeout);
+      resolve(available);
+    };
+
+    try {
+      const child = spawn(command, args, { stdio: "ignore" });
+      timeout = setTimeout(() => {
+        child.kill();
+        finish(false);
+      }, 10_000);
+      child.once("error", () => finish(false));
+      child.once("close", (code) => finish(code === 0));
+    } catch {
+      finish(false);
+    }
+  });
+}
+
+function checkFfmpegAvailable(): Promise<boolean> {
+  return checkCommandAvailable(resolveFfmpegPath(), ["-version"]);
 }
 
 // Windows & cross-platform eSpeak NG resolution (vital for Vietnamese diacritics / tones)
@@ -392,15 +414,8 @@ function setupEspeakEnvironment() {
 }
 setupEspeakEnvironment();
 
-function checkEspeakAvailable(): boolean {
-  try {
-    const res = spawnSync(resolveEspeakPath(), ["--version"], {
-      stdio: "ignore",
-    });
-    return res.status === 0;
-  } catch {
-    return false;
-  }
+function checkEspeakAvailable(): Promise<boolean> {
+  return checkCommandAvailable(resolveEspeakPath(), ["--version"]);
 }
 
 // Chained atempo filter for FFmpeg (atempo only accepts 0.5 to 2.0 per filter)
@@ -425,6 +440,7 @@ app.use(express.urlencoded({ extended: true, limit: "150mb" }));
 app.use("/api/free-llm-chat", freeLLMAPIchatRoutes);
 app.use("/api/free-llm-translation", freeLLMAPItranlationRoutes);
 app.use("/api/voice-blend", voiceBlend);
+app.use("/api/hongguo", createHongguoRouter());
 
 app.post("/api/theme", async (req: Request, res: Response) => {
   try {
@@ -442,7 +458,9 @@ app.post("/api/theme", async (req: Request, res: Response) => {
     return res.json({ success: true });
   } catch (error: any) {
     console.error("[Theme] Save error:", error);
-    return res.status(500).json({ error: error?.message || "Không thể lưu src/theme.js." });
+    return res
+      .status(500)
+      .json({ error: error?.message || "Không thể lưu src/theme.js." });
   }
 });
 const MODELS_DIR = path.resolve(__dirname, "models");
@@ -814,7 +832,12 @@ function resolveLocalModelPath(modelId: string): string | null {
   }
   if (modelId.startsWith("supertonic:")) {
     return isSupertonicVoiceReady(modelId)
-      ? path.join(MODELS_DIR, "supertonic-3", "voice_styles", `${modelId.replace(/^supertonic:/i, "")}.json`)
+      ? path.join(
+          MODELS_DIR,
+          "supertonic-3",
+          "voice_styles",
+          `${modelId.replace(/^supertonic:/i, "")}.json`,
+        )
       : null;
   }
   const cleanId = modelId.replace(/^(local:|hub:)/, "").trim();
@@ -887,7 +910,11 @@ async function finalizeExternalWavSynthesis(
 ): Promise<{ audio: Buffer; sampleRate: number }> {
   const normalizedWav = tempWav.replace(/\.wav$/, "_22050.wav");
   try {
-    normalizeVieNeuAudioForTimeline(tempWav, normalizedWav, resolveFfmpegPath());
+    normalizeVieNeuAudioForTimeline(
+      tempWav,
+      normalizedWav,
+      resolveFfmpegPath(),
+    );
   } catch (error) {
     try {
       fs.rmSync(tempWav, { force: true });
@@ -1685,6 +1712,7 @@ function loadAllStoriesFromDisk() {
 async function synthesizeSingleStoryParagraph(
   story: StoryJob,
   para: StoryParagraph,
+  clean = false,
 ): Promise<void> {
   const storyDir = path.join(STORIES_DIR, story.id);
   const paraDir = path.join(storyDir, "paragraphs");
@@ -1725,7 +1753,56 @@ async function synthesizeSingleStoryParagraph(
   });
 
   const paraWavPath = path.join(paraDir, `para_${para.index}.wav`);
-  fs.writeFileSync(paraWavPath, synthRes.audio as Buffer);
+  let audio = synthRes.audio as Buffer;
+  if (clean) {
+    const cleanResult = await cleanF5TtsAudio(
+      audio,
+      cleaned,
+      "wav",
+      resolveFfmpegPath(),
+    );
+    const normalizationDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), "story-f5-clean-"),
+    );
+    try {
+      const cleanPath = path.join(normalizationDir, "clean.wav");
+      const normalizedPath = path.join(normalizationDir, "normalized.wav");
+      fs.writeFileSync(cleanPath, cleanResult.audio);
+      const normalizeResult = await runChildProcess(
+        resolveFfmpegPath(),
+        [
+          "-hide_banner",
+          "-loglevel",
+          "error",
+          "-y",
+          "-i",
+          cleanPath,
+          "-vn",
+          "-ac",
+          "1",
+          "-ar",
+          "22050",
+          "-c:a",
+          "pcm_s16le",
+          normalizedPath,
+        ],
+        {},
+      );
+      if (
+        normalizeResult.exitCode !== 0 ||
+        !fs.existsSync(normalizedPath) ||
+        fs.statSync(normalizedPath).size <= 44
+      ) {
+        throw new Error(
+          `Không thể chuẩn hóa audio Clean cho đoạn #${para.index}: ${normalizeResult.stderr.trim().slice(-1000)}`,
+        );
+      }
+      audio = fs.readFileSync(normalizedPath);
+    } finally {
+      fs.rmSync(normalizationDir, { recursive: true, force: true });
+    }
+  }
+  fs.writeFileSync(paraWavPath, audio);
 
   const dur = getAudioDuration(paraWavPath) || 0;
   para.duration = Number(dur.toFixed(2));
@@ -1855,7 +1932,7 @@ async function mergeStoryParagraphsToMaster(story: StoryJob): Promise<boolean> {
   return true;
 }
 
-async function runStoryProcessor(story: StoryJob) {
+async function runStoryProcessor(story: StoryJob, clean = false) {
   if (story.status === "running") return;
   story.status = "running";
   story.error = undefined;
@@ -1869,7 +1946,7 @@ async function runStoryProcessor(story: StoryJob) {
   addStoryLog(
     story,
     "INFO",
-    `Bắt đầu tạo audio truyện: "${story.title}" (${story.paragraphs.length} đoạn)...`,
+    `Bắt đầu tạo audio truyện: "${story.title}" (${story.paragraphs.length} đoạn)${clean ? " với F5-TTS Clean" : ""}...`,
   );
 
   try {
@@ -1896,7 +1973,7 @@ async function runStoryProcessor(story: StoryJob) {
         `Đoạn #${para.index} (${char.name} - ${char.voiceId.replace(/^local:/, "")}): "${para.text.slice(0, 35)}..."`,
       );
 
-      await synthesizeSingleStoryParagraph(story, para);
+      await synthesizeSingleStoryParagraph(story, para, clean);
 
       story.progress.completed = i + 1;
       story.progress.percent = Math.round(
@@ -3424,7 +3501,20 @@ app.post("/api/stories/:storyId/generate", (req: Request, res: Response) => {
     return res.json({ message: "Tiến trình tạo audio truyện đang chạy." });
   }
 
-  runStoryProcessor(story);
+  const { clean = false } = req.body || {};
+  if (typeof clean !== "boolean") {
+    return res
+      .status(400)
+      .json({ error: "Trường clean phải có kiểu boolean." });
+  }
+  if (clean && getF5TtsState().worker.status !== "running") {
+    return res.status(409).json({
+      error:
+        "F5 TTS worker chưa chạy. Hãy bật F5 TTS trong thanh điều hướng trước.",
+    });
+  }
+
+  runStoryProcessor(story, clean);
   res.json({ message: "Đã bắt đầu tạo audio truyện.", storyId: story.id });
 });
 
@@ -3510,7 +3600,24 @@ app.post(
     if (!para)
       return res.status(404).json({ error: "Không tìm thấy đoạn văn." });
 
-    const { speed, text, characterId, pauseBefore } = req.body || {};
+    const {
+      speed,
+      text,
+      characterId,
+      pauseBefore,
+      clean = false,
+    } = req.body || {};
+    if (typeof clean !== "boolean") {
+      return res
+        .status(400)
+        .json({ error: "Trường clean phải có kiểu boolean." });
+    }
+    if (clean && getF5TtsState().worker.status !== "running") {
+      return res.status(409).json({
+        error:
+          "F5 TTS worker chưa chạy. Hãy bật F5 TTS trong thanh điều hướng trước.",
+      });
+    }
     if (speed !== undefined && !isNaN(Number(speed)) && Number(speed) > 0) {
       para.speed = Number(speed);
     }
@@ -3533,7 +3640,7 @@ app.post(
     });
 
     try {
-      await synthesizeSingleStoryParagraph(story, para);
+      await synthesizeSingleStoryParagraph(story, para, clean);
       saveStoryToDisk(story);
 
       broadcastStoryEvent(story.id, "paragraph_completed", {
@@ -3545,7 +3652,7 @@ app.post(
       addStoryLog(
         story,
         "SUCCESS",
-        `[Đoạn #${para.index}] Đã tạo lại audio thành công (tốc độ: ${para.speed || "mặc định"}x, thời lượng: ${para.duration}s).`,
+        `[Đoạn #${para.index}] Đã tạo lại audio thành công${clean ? " với F5-TTS Clean" : ""} (tốc độ: ${para.speed || "mặc định"}x, thời lượng: ${para.duration}s).`,
       );
 
       res.json({
@@ -4842,7 +4949,19 @@ interface SpeechSynthesisOptions {
   lang?: string;
 }
 
-async function synthesizeSpeech(options: SpeechSynthesisOptions) {
+interface PiperSpeechSynthesisResult {
+  audio: Buffer;
+  sampleRate: number;
+  cleanedText: string;
+  outputFormat: "mp3" | "wav";
+  startedAt: number;
+  textLength: number;
+  modelUsed: string;
+}
+
+async function synthesizeSpeechWithPiper(
+  options: SpeechSynthesisOptions,
+): Promise<PiperSpeechSynthesisResult> {
   const {
     text,
     model = DEFAULT_MODEL,
@@ -4865,7 +4984,7 @@ async function synthesizeSpeech(options: SpeechSynthesisOptions) {
     tts.getConfig().espeakVoice,
   );
   const numSpeed = Math.max(0.5, Math.min(2.0, Number(speed) || 1.0));
-  const outputFormat = format === "wav" ? "wav" : "mp3";
+  const outputFormat: "wav" | "mp3" = format === "wav" ? "wav" : "mp3";
   const startTime = Date.now();
   const synthResult = await tts.synthesize(synthesisText, {
     lengthScale: 1.0 / numSpeed,
@@ -4880,13 +4999,28 @@ async function synthesizeSpeech(options: SpeechSynthesisOptions) {
     lang: options.lang,
   });
 
-  let audio = synthResult.audio as Buffer;
-  let sampleRate = synthResult.sampleRate || 22050;
-  if (clean) {
+  return {
+    audio: synthResult.audio as Buffer,
+    sampleRate: synthResult.sampleRate || 22050,
+    cleanedText,
+    outputFormat,
+    startedAt: startTime,
+    textLength: text.trim().length,
+    modelUsed: model,
+  };
+}
+
+async function finalizeSpeechSynthesis(
+  options: SpeechSynthesisOptions,
+  piperResult: PiperSpeechSynthesisResult,
+) {
+  let audio = piperResult.audio;
+  let sampleRate = piperResult.sampleRate;
+  if (options.clean) {
     const cleanResult = await cleanF5TtsAudio(
       audio,
-      cleanedText,
-      outputFormat,
+      piperResult.cleanedText,
+      piperResult.outputFormat,
       resolveFfmpegPath(),
     );
     audio = cleanResult.audio;
@@ -4895,24 +5029,27 @@ async function synthesizeSpeech(options: SpeechSynthesisOptions) {
   return {
     audio,
     sampleRate,
-    format: outputFormat,
-    mimeType: outputFormat === "mp3" ? "audio/mpeg" : "audio/wav",
-    elapsedMs: Date.now() - startTime,
-    textLength: text.trim().length,
-    modelUsed: model,
+    format: piperResult.outputFormat,
+    mimeType: piperResult.outputFormat === "mp3" ? "audio/mpeg" : "audio/wav",
+    elapsedMs: Date.now() - piperResult.startedAt,
+    textLength: piperResult.textLength,
+    modelUsed: piperResult.modelUsed,
   };
+}
+
+async function synthesizeSpeech(options: SpeechSynthesisOptions) {
+  const piperResult = await synthesizeSpeechWithPiper(options);
+  return finalizeSpeechSynthesis(options, piperResult);
 }
 
 app.post("/api/tts", async (req: Request, res: Response) => {
   try {
-    const {
-      text,
-      model = DEFAULT_MODEL,
-      clean = false,
-    } = req.body;
+    const { text, model = DEFAULT_MODEL, clean = false } = req.body;
 
     if (typeof clean !== "boolean") {
-      return res.status(400).json({ error: "Trường clean phải có kiểu boolean." });
+      return res
+        .status(400)
+        .json({ error: "Trường clean phải có kiểu boolean." });
     }
 
     if (!text || typeof text !== "string" || text.trim().length === 0) {
@@ -4997,27 +5134,83 @@ function startTextToSpeechDatasetJob(options: {
 
   void (async () => {
     let tempDir: string | undefined;
+    let pendingPiperResult:
+      | Promise<{ result: PiperSpeechSynthesisResult } | { error: unknown }>
+      | undefined;
     try {
       tempDir = fs.mkdtempSync(
         path.join(os.tmpdir(), "tts-dataset-generation-"),
       );
       const generatedClips: GeneratedTtsDatasetClip[] = [];
-      for (let index = 0; index < options.segments.length; index += 1) {
-        if (job.stopRequested && generatedClips.length > 0) break;
-        const clipName = `clip_${String(
-          options.clipNumberOffset + index + 1,
-        ).padStart(4, "0")}`;
-        const tempClipName = `clip_${String(index + 1).padStart(4, "0")}`;
-        job.message = `Đang tạo ${clipName} (${index + 1}/${options.segments.length})...`;
-        job.updatedAt = Date.now();
-        const result = await synthesizeSpeech({
+      const startPiperSynthesis = (index: number) =>
+        synthesizeSpeechWithPiper({
           text: options.segments[index],
           model: options.model,
           speakerId: options.speakerId,
           speed: options.speed,
           format: "wav",
           clean: options.clean,
-        });
+        })
+          .then((result) => ({ result }))
+          .catch((error: unknown) => ({ error }));
+      pendingPiperResult = options.clean ? startPiperSynthesis(0) : undefined;
+
+      for (let index = 0; index < options.segments.length; index += 1) {
+        if (job.stopRequested && generatedClips.length > 0) {
+          if (pendingPiperResult) await pendingPiperResult;
+          pendingPiperResult = undefined;
+          break;
+        }
+        const clipName = `clip_${String(
+          options.clipNumberOffset + index + 1,
+        ).padStart(4, "0")}`;
+        const tempClipName = `clip_${String(index + 1).padStart(4, "0")}`;
+        job.message = `Đang tạo ${clipName} (${index + 1}/${options.segments.length})...`;
+        job.updatedAt = Date.now();
+        let result: Awaited<ReturnType<typeof synthesizeSpeech>>;
+        if (options.clean) {
+          if (!pendingPiperResult) {
+            throw new Error(
+              `Không có audio Piper đã chuẩn bị cho ${clipName}.`,
+            );
+          }
+          const piperOutcome = await pendingPiperResult;
+          if ("error" in piperOutcome) throw piperOutcome.error;
+
+          const nextIndex = index + 1;
+          if (nextIndex < options.segments.length && !job.stopRequested) {
+            const nextClipName = `clip_${String(
+              options.clipNumberOffset + nextIndex + 1,
+            ).padStart(4, "0")}`;
+            job.message = `Đang làm sạch ${clipName}; đồng thời chuẩn bị ${nextClipName} bằng Piper...`;
+            pendingPiperResult = startPiperSynthesis(nextIndex);
+          } else {
+            job.message = `Đang làm sạch ${clipName}...`;
+            pendingPiperResult = undefined;
+          }
+          job.updatedAt = Date.now();
+
+          result = await finalizeSpeechSynthesis(
+            {
+              text: options.segments[index],
+              model: options.model,
+              speakerId: options.speakerId,
+              speed: options.speed,
+              format: "wav",
+              clean: true,
+            },
+            piperOutcome.result,
+          );
+        } else {
+          result = await synthesizeSpeech({
+            text: options.segments[index],
+            model: options.model,
+            speakerId: options.speakerId,
+            speed: options.speed,
+            format: "wav",
+            clean: false,
+          });
+        }
         const sourcePath = path.join(tempDir, `${tempClipName}-source.wav`);
         const normalizedPath = path.join(tempDir, `${tempClipName}.wav`);
         fs.writeFileSync(sourcePath, result.audio);
@@ -5069,11 +5262,11 @@ function startTextToSpeechDatasetJob(options: {
             generatedClips,
             options.ttsSettings,
           )
-          : saveGeneratedTtsDataset(
-              options.voiceName,
-              generatedClips,
-              options.ttsSettings,
-            );
+        : saveGeneratedTtsDataset(
+            options.voiceName,
+            generatedClips,
+            options.ttsSettings,
+          );
       job.dataset = {
         id: dataset.id,
         voiceName: dataset.voiceName,
@@ -5095,8 +5288,10 @@ function startTextToSpeechDatasetJob(options: {
       console.error(`[Dataset TTS] Job ${job.id} failed:`, error);
     } finally {
       try {
+        if (pendingPiperResult) await pendingPiperResult;
         if (tempDir) fs.rmSync(tempDir, { recursive: true, force: true });
       } finally {
+        pendingPiperResult = undefined;
         preview.paths.length = 0;
         if (
           options.replaceDatasetId &&
@@ -5134,7 +5329,8 @@ app.post("/api/dataset/tts", (req: Request, res: Response) => {
     )
   ) {
     return res.status(400).json({
-      error: "Dataset cần có các đoạn văn bản hợp lệ (tối đa 5,000 ký tự mỗi đoạn).",
+      error:
+        "Dataset cần có các đoạn văn bản hợp lệ (tối đa 5,000 ký tự mỗi đoạn).",
     });
   }
   if (typeof model !== "string" || model.trim().length === 0) {
@@ -5150,10 +5346,7 @@ app.post("/api/dataset/tts", (req: Request, res: Response) => {
   ) {
     return res.status(400).json({ error: "Mã dataset không hợp lệ." });
   }
-  if (
-    replaceDatasetId &&
-    activeDatasetExtensionJobs.has(replaceDatasetId)
-  ) {
+  if (replaceDatasetId && activeDatasetExtensionJobs.has(replaceDatasetId)) {
     return res.status(409).json({
       error: "Dataset này đang được mở rộng trong một tác vụ khác.",
     });
@@ -5169,11 +5362,14 @@ app.post("/api/dataset/tts", (req: Request, res: Response) => {
     clipNumberOffset = existingDataset.clips.length;
   }
   if (typeof clean !== "boolean") {
-    return res.status(400).json({ error: "Trường clean phải có kiểu boolean." });
+    return res
+      .status(400)
+      .json({ error: "Trường clean phải có kiểu boolean." });
   }
   if (clean && getF5TtsState().worker.status !== "running") {
     return res.status(409).json({
-      error: "F5 TTS worker chưa chạy. Hãy bật F5 TTS trong thanh điều hướng trước.",
+      error:
+        "F5 TTS worker chưa chạy. Hãy bật F5 TTS trong thanh điều hướng trước.",
     });
   }
   if (
@@ -5201,13 +5397,17 @@ app.post("/api/dataset/tts", (req: Request, res: Response) => {
     replaceDatasetId,
     clipNumberOffset,
   });
-  res.status(202).json({ success: true, job: getPublicTextToSpeechDatasetJob(job) });
+  res
+    .status(202)
+    .json({ success: true, job: getPublicTextToSpeechDatasetJob(job) });
 });
 
 app.get("/api/dataset/tts/:jobId", (req: Request, res: Response) => {
   const job = textToSpeechDatasetJobs.get(req.params.jobId);
   if (!job) {
-    return res.status(404).json({ error: "Không tìm thấy tác vụ tạo dataset." });
+    return res
+      .status(404)
+      .json({ error: "Không tìm thấy tác vụ tạo dataset." });
   }
   res.json({ success: true, job: getPublicTextToSpeechDatasetJob(job) });
 });
@@ -5225,8 +5425,7 @@ app.get(
     let clipPath: string | undefined = preview.paths[clipIndex];
     if (job.status === "completed" && job.dataset) {
       const dataset = getDataset(job.dataset.id);
-      const clip =
-        dataset?.clips[preview.clipNumberOffset + clipIndex];
+      const clip = dataset?.clips[preview.clipNumberOffset + clipIndex];
       clipPath = clip
         ? path.join(
             __dirname,
@@ -5249,7 +5448,9 @@ app.get(
 app.post("/api/dataset/tts/:jobId/stop", (req: Request, res: Response) => {
   const job = textToSpeechDatasetJobs.get(req.params.jobId);
   if (!job) {
-    return res.status(404).json({ error: "Không tìm thấy tác vụ tạo dataset." });
+    return res
+      .status(404)
+      .json({ error: "Không tìm thấy tác vụ tạo dataset." });
   }
   if (job.status !== "processing") {
     if (job.status === "completed") {
@@ -5689,7 +5890,10 @@ app.post(
   isLocalSubtitleTranslationRequest,
   (req: Request, res: Response) => {
     try {
-      res.json({ success: true, state: startF5TtsAssetDownload(req.body?.assetId) });
+      res.json({
+        success: true,
+        state: startF5TtsAssetDownload(req.body?.assetId),
+      });
     } catch (error) {
       res.status(400).json({
         success: false,
@@ -6431,28 +6635,32 @@ async function startServer() {
     );
     console.log(`  PIPER TTS STUDIO - MÁY CHỦ SẴN SÀNG`);
     console.log(`  Truy cập ứng dụng tại: http://localhost:${PORT}`);
-    if (checkFfmpegAvailable()) {
-      console.log(`  [FFmpeg] FFmpeg đã được kích hoạt thành công.`);
-    } else {
-      console.log(
-        `  [FFmpeg] CẢNH BÁO: Chưa tìm thấy FFmpeg trong PATH hoặc thư mục gốc.`,
-      );
-      console.log(
-        `  (Để nén sang MP3 và tăng tốc đọc atempo, vui lòng cài đặt FFmpeg)`,
-      );
-    }
-    if (checkEspeakAvailable()) {
-      console.log(
-        `  [eSpeak NG] eSpeak NG đã sẵn sàng: Xử lý ngữ âm tiếng Việt đầy đủ thanh điệu và dấu câu.`,
-      );
-    } else {
-      console.log(
-        `  [eSpeak NG] CẢNH BÁO: Chưa tìm thấy eSpeak NG trong PATH hoặc Program Files.`,
-      );
-      console.log(
-        `  (Để PiperTTS phát âm chuẩn tiếng Việt có dấu, vui lòng cài eSpeak NG)`,
-      );
-    }
+    void Promise.all([checkFfmpegAvailable(), checkEspeakAvailable()]).then(
+      ([ffmpegAvailable, espeakAvailable]) => {
+        if (ffmpegAvailable) {
+          console.log(`  [FFmpeg] FFmpeg đã được kích hoạt thành công.`);
+        } else {
+          console.log(
+            `  [FFmpeg] CẢNH BÁO: Chưa tìm thấy FFmpeg trong PATH hoặc thư mục gốc.`,
+          );
+          console.log(
+            `  (Để nén sang MP3 và tăng tốc đọc atempo, vui lòng cài đặt FFmpeg)`,
+          );
+        }
+        if (espeakAvailable) {
+          console.log(
+            `  [eSpeak NG] eSpeak NG đã sẵn sàng: Xử lý ngữ âm tiếng Việt đầy đủ thanh điệu và dấu câu.`,
+          );
+        } else {
+          console.log(
+            `  [eSpeak NG] CẢNH BÁO: Chưa tìm thấy eSpeak NG trong PATH hoặc Program Files.`,
+          );
+          console.log(
+            `  (Để PiperTTS phát âm chuẩn tiếng Việt có dấu, vui lòng cài eSpeak NG)`,
+          );
+        }
+      },
+    );
     console.log(
       `==================================================================\n`,
     );
