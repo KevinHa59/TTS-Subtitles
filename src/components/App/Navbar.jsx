@@ -1,5 +1,6 @@
-import { LayoutGrid, X } from "lucide-react";
+import { BellRing, LayoutGrid, Volume2, X } from "lucide-react";
 import { useEffect, useState } from "react";
+import { playAiStudioCompletionChime } from "../../utils/textNormalizer";
 import NavbarPageGrid from "./NavbarPageGrid";
 import NavbarUtilities from "./NavbarUtilities";
 import { NAV_PAGES } from "./navbarPages";
@@ -23,6 +24,10 @@ export default function Navbar({
   setShowAudioCleanupModal,
   setShowSetupModal,
   setShowThemeModal,
+  setSoundNotificationEnabled,
+  setSoundOnlyWhenUnfocused,
+  soundNotificationEnabled,
+  soundOnlyWhenUnfocused,
   theme,
   themes,
 }) {
@@ -222,6 +227,115 @@ export default function Navbar({
                 {f5WorkerError || f5WorkerState.error}
               </p>
             )}
+            <button
+              type="button"
+              role="switch"
+              aria-checked={soundNotificationEnabled}
+              aria-label="Bật hoặc tắt âm báo hoàn thành"
+              onClick={() =>
+                setSoundNotificationEnabled(!soundNotificationEnabled)
+              }
+              className="mt-2 flex w-full items-center gap-3 rounded-lg border-t border-slate-800 px-1 py-2 text-left transition-colors hover:bg-slate-800/70"
+            >
+              <span
+                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
+                  soundNotificationEnabled
+                    ? "bg-emerald-500/15 text-emerald-400"
+                    : "bg-slate-800 text-slate-400"
+                }`}
+              >
+                <BellRing className="h-4 w-4" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="flex items-center gap-2 text-xs font-semibold text-slate-200">
+                  Âm báo hoàn thành
+                  <span
+                    className={`text-[10px] font-medium ${
+                      soundNotificationEnabled
+                        ? "text-emerald-400"
+                        : "text-slate-500"
+                    }`}
+                  >
+                    {soundNotificationEnabled ? "Đang bật" : "Đang tắt"}
+                  </span>
+                </span>
+                <span className="mt-0.5 block text-[10px] leading-4 text-slate-500">
+                  Phát chuông khi tác vụ hoàn tất
+                </span>
+              </span>
+              <span
+                aria-hidden="true"
+                className={`relative h-5 w-9 shrink-0 rounded-full transition-colors ${
+                  soundNotificationEnabled ? "bg-emerald-500" : "bg-slate-700"
+                }`}
+              >
+                <span
+                  className={`absolute top-0.5 h-4 w-4 rounded-full bg-white transition-transform ${
+                    soundNotificationEnabled ? "translate-x-4" : "translate-x-0.5"
+                  }`}
+                />
+              </span>
+            </button>
+            {soundNotificationEnabled && (
+              <button
+                type="button"
+                role="switch"
+                aria-checked={soundOnlyWhenUnfocused}
+                aria-label="Chỉ phát âm báo khi ứng dụng không được focus"
+                onClick={() =>
+                  setSoundOnlyWhenUnfocused(!soundOnlyWhenUnfocused)
+                }
+                className="flex w-full items-center gap-3 rounded-lg px-1 py-1 text-left transition-colors hover:bg-slate-800/70"
+              >
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-800 text-slate-400">
+                  <BellRing className="h-4 w-4" />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-center gap-2 text-xs font-semibold text-slate-200">
+                    Chỉ khi không focus
+                    <span
+                      className={`text-[10px] font-medium ${
+                        soundOnlyWhenUnfocused
+                          ? "text-emerald-400"
+                          : "text-slate-500"
+                      }`}
+                    >
+                      {soundOnlyWhenUnfocused ? "Đang bật" : "Đang tắt"}
+                    </span>
+                  </span>
+                  <span className="mt-0.5 block text-[10px] leading-4 text-slate-500">
+                    Chỉ phát khi bạn đang ở tab khác
+                  </span>
+                </span>
+                <span
+                  aria-hidden="true"
+                  className={`relative h-5 w-9 shrink-0 rounded-full transition-colors ${
+                    soundOnlyWhenUnfocused
+                      ? "bg-emerald-500"
+                      : "bg-slate-700"
+                  }`}
+                >
+                  <span
+                    className={`absolute top-0.5 h-4 w-4 rounded-full bg-white transition-transform ${
+                      soundOnlyWhenUnfocused
+                        ? "translate-x-4"
+                        : "translate-x-0.5"
+                    }`}
+                  />
+                </span>
+              </button>
+            )}
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => playAiStudioCompletionChime()}
+                className="inline-flex items-center gap-1 rounded px-2 py-1 text-[10px] font-semibold text-emerald-400 transition-colors hover:bg-emerald-500/10 hover:text-emerald-300"
+                title="Nghe thử âm báo hoàn thành"
+              >
+                <Volume2 className="h-3 w-3" />
+                Nghe thử âm báo
+              </button>
+            </div>
           </div>
 
           {/* 3. Utilities */}

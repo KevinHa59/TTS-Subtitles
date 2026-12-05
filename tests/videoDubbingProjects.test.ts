@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { VideoDubbingProjects } from "../videoDubbingProjects";
+import { VideoDubbingProjects } from "../server/pages/VideoDubbing/videoDubbingProjects";
 
 test("serializes concurrent video and subtitle project saves", async () => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), "video-dubbing-project-test-"));

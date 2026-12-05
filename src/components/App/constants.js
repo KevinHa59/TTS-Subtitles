@@ -1,7 +1,3 @@
-import React from "react";
-
-export const VoiceEffectsPage = React.lazy(() => import("../VoiceEffectsPage"));
-
 export const DEFAULT_PRESETS = [
   {
     id: "preset-balanced",

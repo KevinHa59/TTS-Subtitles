@@ -79,8 +79,6 @@ export default function SubtitlesTab({
   setShowSrtEditor,
   setShowStagesTracker,
   setShowVoiceModal,
-  setSoundNotificationEnabled,
-  setSoundOnlyWhenUnfocused,
   setSpeedPriority,
   setSrtRawText,
   setTrimEndMs,
@@ -90,8 +88,6 @@ export default function SubtitlesTab({
   showSettingsDrawer,
   showSrtEditor,
   showStagesTracker,
-  soundNotificationEnabled,
-  soundOnlyWhenUnfocused,
   speedPriority,
   srtRawText,
   subtitles,
@@ -153,8 +149,6 @@ export default function SubtitlesTab({
           setShowSettingsDrawer={setShowSettingsDrawer}
           setShowSrtEditor={setShowSrtEditor}
           setShowVoiceModal={setShowVoiceModal}
-          setSoundNotificationEnabled={setSoundNotificationEnabled}
-          setSoundOnlyWhenUnfocused={setSoundOnlyWhenUnfocused}
           setSpeedPriority={setSpeedPriority}
           setSrtRawText={setSrtRawText}
           setTrimEndMs={setTrimEndMs}
@@ -163,8 +157,6 @@ export default function SubtitlesTab({
           setVideoDurationStr={setVideoDurationStr}
           showSettingsDrawer={showSettingsDrawer}
           showSrtEditor={showSrtEditor}
-          soundNotificationEnabled={soundNotificationEnabled}
-          soundOnlyWhenUnfocused={soundOnlyWhenUnfocused}
           speedPriority={speedPriority}
           srtRawText={srtRawText}
           subtitles={subtitles}

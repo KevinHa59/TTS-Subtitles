@@ -1,15 +1,10 @@
 import {
   BookOpen,
-  Captions,
   Code,
   FileText,
-  Film,
-  Music,
   Settings,
-  Sparkles,
   Trash2,
   UploadCloud,
-  Zap,
 } from "lucide-react";
 
 export default function MobileMenu({
@@ -55,106 +50,6 @@ export default function MobileMenu({
           <button
             type="button"
             onClick={() => {
-              handleNavigateTab("video-dubbing");
-              setMobileMenuOpen(false);
-            }}
-            className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl font-medium text-sm transition-all ${
-              activeTab === "video-dubbing"
-                ? "bg-amber-500 text-slate-950 font-bold shadow-md shadow-amber-500/20"
-                : "bg-slate-950/60 text-slate-300 hover:text-white hover:bg-slate-800/60 border border-slate-800/70"
-            }`}
-          >
-            <div className="flex items-center gap-2.5">
-              <Film
-                className={`w-4 h-4 ${activeTab === "video-dubbing" ? "text-slate-950" : "text-amber-400"}`}
-              />
-              <span>Video Dubbing</span>
-            </div>
-            {activeTab === "video-dubbing" && (
-              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-950/20 text-slate-950">
-                Đang chọn
-              </span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              handleNavigateTab("subtitle-ocr");
-              setMobileMenuOpen(false);
-            }}
-            className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl font-medium text-sm transition-all ${
-              activeTab === "subtitle-ocr"
-                ? "bg-cyan-400 text-slate-950 font-bold shadow-md shadow-cyan-500/20"
-                : "bg-slate-950/60 text-slate-300 hover:text-white hover:bg-slate-800/60 border border-slate-800/70"
-            }`}
-          >
-            <div className="flex items-center gap-2.5">
-              <Captions
-                className={`w-4 h-4 ${activeTab === "subtitle-ocr" ? "text-slate-950" : "text-cyan-300"}`}
-              />
-              <span>Trích xuất phụ đề cứng</span>
-            </div>
-            {activeTab === "subtitle-ocr" && (
-              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-950/20 text-slate-950">
-                Đang chọn
-              </span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              handleNavigateTab("subtitle-editor");
-              setMobileMenuOpen(false);
-            }}
-            className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl font-medium text-sm transition-all ${
-              activeTab === "subtitle-editor"
-                ? "bg-violet-400 text-slate-950 font-bold shadow-md shadow-violet-500/20"
-                : "bg-slate-950/60 text-slate-300 hover:text-white hover:bg-slate-800/60 border border-slate-800/70"
-            }`}
-          >
-            <div className="flex items-center gap-2.5">
-              <Captions
-                className={`w-4 h-4 ${activeTab === "subtitle-editor" ? "text-slate-950" : "text-violet-300"}`}
-              />
-              <span>Dịch & sửa phụ đề</span>
-            </div>
-            {activeTab === "subtitle-editor" && (
-              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-950/20 text-slate-950">
-                Đang chọn
-              </span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              handleNavigateTab("single");
-              setMobileMenuOpen(false);
-            }}
-            className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl font-medium text-sm transition-all ${
-              activeTab === "single"
-                ? "bg-amber-500 text-slate-950 font-bold shadow-md shadow-amber-500/20"
-                : "bg-slate-950/60 text-slate-300 hover:text-white hover:bg-slate-800/60 border border-slate-800/70"
-            }`}
-          >
-            <div className="flex items-center gap-2.5">
-              <Zap
-                className={`w-4 h-4 ${activeTab === "single" ? "text-slate-950" : "text-amber-400"}`}
-              />
-              <span>Đọc Đoạn Văn Nhanh</span>
-            </div>
-            {activeTab === "single" && (
-              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-950/20 text-slate-950">
-                Đang chọn
-              </span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
               handleNavigateTab("story");
               setMobileMenuOpen(false);
             }}
@@ -177,55 +72,6 @@ export default function MobileMenu({
             )}
           </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              handleNavigateTab("bgm");
-              setMobileMenuOpen(false);
-            }}
-            className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl font-medium text-sm transition-all ${
-              activeTab === "bgm"
-                ? "bg-amber-500 text-slate-950 font-bold shadow-md shadow-amber-500/20"
-                : "bg-slate-950/60 text-slate-300 hover:text-white hover:bg-slate-800/60 border border-slate-800/70"
-            }`}
-          >
-            <div className="flex items-center gap-2.5">
-              <Music
-                className={`w-4 h-4 ${activeTab === "bgm" ? "text-slate-950" : "text-amber-400"}`}
-              />
-              <span>Tạo Nhạc Nền</span>
-            </div>
-            {activeTab === "bgm" && (
-              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-950/20 text-slate-950">
-                Đang chọn
-              </span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              handleNavigateTab("voice-clone");
-              setMobileMenuOpen(false);
-            }}
-            className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl font-medium text-sm transition-all ${
-              activeTab === "voice-clone"
-                ? "bg-amber-500 text-slate-950 font-bold shadow-md shadow-amber-500/20"
-                : "bg-slate-950/60 text-amber-300 hover:text-white hover:bg-slate-800/60 border border-amber-600/40"
-            }`}
-          >
-            <div className="flex items-center gap-2.5">
-              <Sparkles
-                className={`w-4 h-4 ${activeTab === "voice-clone" ? "text-slate-950" : "text-amber-400"}`}
-              />
-              <span>Clone Giọng (Colab)</span>
-            </div>
-            {activeTab === "voice-clone" && (
-              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-950/20 text-slate-950">
-                Đang chọn
-              </span>
-            )}
-          </button>
         </div>
       </div>
 

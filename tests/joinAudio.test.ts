@@ -7,8 +7,8 @@ import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 import { Readable } from "node:stream";
-import { JoinAudioManager, type JoinAudioInput } from "../joinAudioManager";
-import { createJoinAudioRouter } from "../joinAudioRoutes";
+import { JoinAudioManager, type JoinAudioInput } from "../server/pages/JoinSplitVideo/joinAudioManager";
+import { createJoinAudioRouter } from "../server/pages/JoinSplitVideo/joinAudioRoutes";
 
 const temporaryDirectories: string[] = [];
 

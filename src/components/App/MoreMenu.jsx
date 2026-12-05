@@ -1,15 +1,10 @@
 import {
   BookOpen,
-  Captions,
   Code,
-  Music,
-  Scissors,
   Settings,
   Sliders,
-  Sparkles,
   Trash2,
   UploadCloud,
-  Zap,
 } from "lucide-react";
 
 export default function MoreMenu({
@@ -35,52 +30,6 @@ export default function MoreMenu({
         type="button"
         role="menuitem"
         onClick={() => {
-          handleNavigateTab("subtitle-editor");
-          setMoreMenuOpen(false);
-        }}
-        className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-medium transition-colors ${
-          activeTab === "subtitle-editor"
-            ? "bg-violet-400 text-slate-950"
-            : "text-slate-200 hover:bg-slate-800 hover:text-white"
-        }`}
-      >
-        <Captions className="h-4 w-4" />
-        <span>
-          Dịch & Sửa SRT
-          <span
-            className={`mt-0.5 block text-xs ${activeTab === "subtitle-editor" ? "text-slate-800" : "text-slate-500"}`}
-          >
-            Dịch và chỉnh sửa phụ đề
-          </span>
-        </span>
-      </button>
-      <button
-        type="button"
-        role="menuitem"
-        onClick={() => {
-          handleNavigateTab("single");
-          setMoreMenuOpen(false);
-        }}
-        className={`mt-1 flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-medium transition-colors ${
-          activeTab === "single"
-            ? "bg-amber-500 text-slate-950"
-            : "text-slate-200 hover:bg-slate-800 hover:text-white"
-        }`}
-      >
-        <Zap className="h-4 w-4" />
-        <span>
-          Đọc Đoạn Văn Nhanh
-          <span
-            className={`mt-0.5 block text-xs ${activeTab === "single" ? "text-slate-800" : "text-slate-500"}`}
-          >
-            Tạo giọng đọc từ văn bản
-          </span>
-        </span>
-      </button>
-      <button
-        type="button"
-        role="menuitem"
-        onClick={() => {
           handleNavigateTab("story");
           setMoreMenuOpen(false);
         }}
@@ -97,98 +46,6 @@ export default function MoreMenu({
             className={`mt-0.5 block text-xs ${activeTab === "story" ? "text-slate-800" : "text-slate-500"}`}
           >
             Kể chuyện đa nhân vật
-          </span>
-        </span>
-      </button>
-      <button
-        type="button"
-        role="menuitem"
-        onClick={() => {
-          handleNavigateTab("bgm");
-          setMoreMenuOpen(false);
-        }}
-        className={`mt-1 flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-medium transition-colors ${
-          activeTab === "bgm"
-            ? "bg-amber-500 text-slate-950"
-            : "text-slate-200 hover:bg-slate-800 hover:text-white"
-        }`}
-      >
-        <Music className="h-4 w-4" />
-        <span>
-          Tạo Nhạc Nền
-          <span
-            className={`mt-0.5 block text-xs ${activeTab === "bgm" ? "text-slate-800" : "text-slate-500"}`}
-          >
-            Tạo nhạc nền và âm thanh AI
-          </span>
-        </span>
-      </button>
-      <button
-        type="button"
-        role="menuitem"
-        onClick={() => {
-          handleNavigateTab("voice-effects");
-          setMoreMenuOpen(false);
-        }}
-        className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-medium transition-colors ${
-          activeTab === "voice-effects"
-            ? "bg-amber-500 text-slate-950"
-            : "text-slate-200 hover:bg-slate-800 hover:text-white"
-        }`}
-      >
-        <Sparkles className="h-4 w-4" />
-        <span>
-          Voice Effects
-          <span
-            className={`mt-0.5 block text-xs ${activeTab === "voice-effects" ? "text-slate-800" : "text-slate-500"}`}
-          >
-            Tạo và lưu preset giọng nói
-          </span>
-        </span>
-      </button>
-      <button
-        type="button"
-        role="menuitem"
-        onClick={() => {
-          handleNavigateTab("srt-from-text");
-          setMoreMenuOpen(false);
-        }}
-        className={`mt-1 flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-medium transition-colors ${
-          activeTab === "srt-from-text"
-            ? "bg-amber-500 text-slate-950"
-            : "text-slate-200 hover:bg-slate-800 hover:text-white"
-        }`}
-      >
-        <Captions className="h-4 w-4" />
-        <span>
-          SRT from Text
-          <span
-            className={`mt-0.5 block text-xs ${activeTab === "srt-from-text" ? "text-slate-800" : "text-slate-500"}`}
-          >
-            Tách văn bản thành nhiều file SRT
-          </span>
-        </span>
-      </button>
-      <button
-        type="button"
-        role="menuitem"
-        onClick={() => {
-          handleNavigateTab("join-split-video");
-          setMoreMenuOpen(false);
-        }}
-        className={`mt-1 flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-medium transition-colors ${
-          activeTab === "join-split-video"
-            ? "bg-amber-500 text-slate-950"
-            : "text-slate-200 hover:bg-slate-800 hover:text-white"
-        }`}
-      >
-        <Scissors className="h-4 w-4" />
-        <span>
-          join-split-video
-          <span
-            className={`mt-0.5 block text-xs ${activeTab === "join-split-video" ? "text-slate-800" : "text-slate-500"}`}
-          >
-            Nối, cắt và xuất video
           </span>
         </span>
       </button>

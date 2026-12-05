@@ -6,10 +6,10 @@ import os from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { after, test } from "node:test";
-import { VideoDubbingManager } from "../videoDubbingManager";
-import { VideoDubbingMediaCoordinator } from "../videoDubbingMedia";
-import { createVideoDubbingRouter } from "../videoDubbingRoutes";
-import { VideoDubbingSeparationCoordinator } from "../videoDubbingSeparation";
+import { VideoDubbingManager } from "../server/pages/VideoDubbing/videoDubbingManager";
+import { VideoDubbingMediaCoordinator } from "../server/pages/VideoDubbing/videoDubbingMedia";
+import { createVideoDubbingRouter } from "../server/pages/VideoDubbing/videoDubbingRoutes";
+import { VideoDubbingSeparationCoordinator } from "../server/pages/VideoDubbing/videoDubbingSeparation";
 import { VideoDubbingSeparationAvailability } from "../src/types/videoDubbing";
 
 const temporaryDirectories: string[] = [];

@@ -539,7 +539,10 @@ export default function CreateDataset(props) {
             )}
 
             <Box>
-              <Stack direction="row" justifyContent="space-between">
+              <Stack
+                direction="row"
+                sx={{ justifyContent: "space-between" }}
+              >
                 <Typography variant="body2" color="#cbd5e1">
                   Tốc độ đọc:
                 </Typography>
@@ -608,7 +611,7 @@ export default function CreateDataset(props) {
           </Stack>
           {datasetError && <Alert severity="error">{datasetError}</Alert>}
           {isLoadingDatasets ? (
-            <Box display="flex" justifyContent="center" py={2}>
+            <Box sx={{ display: "flex", justifyContent: "center", py: 2 }}>
               <CircularProgress size={24} />
             </Box>
           ) : datasets.length === 0 ? (
@@ -657,8 +660,7 @@ export default function CreateDataset(props) {
                         <Stack
                           direction="row"
                           spacing={1}
-                          alignItems="center"
-                          minWidth={0}
+                          sx={{ alignItems: "center", minWidth: 0 }}
                         >
                           <Typography
                             variant="button"
@@ -674,7 +676,11 @@ export default function CreateDataset(props) {
                             {dataset.voiceName || dataset.id}
                           </Typography>
                         </Stack>
-                        <Stack direction="row" spacing={0.5} flexShrink={0}>
+                        <Stack
+                          direction="row"
+                          spacing={0.5}
+                          sx={{ flexShrink: 0 }}
+                        >
                           <IconButton
                             component="a"
                             href={`/api/dataset/${encodeURIComponent(dataset.id)}/export-zip`}
@@ -713,8 +719,8 @@ export default function CreateDataset(props) {
                       <Stack
                         direction="row"
                         spacing={0.75}
-                        flexWrap="wrap"
                         useFlexGap
+                        sx={{ flexWrap: "wrap" }}
                       >
                         <Chip
                           size="small"
@@ -822,7 +828,7 @@ export default function CreateDataset(props) {
                         <Stack
                           direction={{ xs: "column", sm: "row" }}
                           spacing={1}
-                          alignItems={{ sm: "center" }}
+                          sx={{ alignItems: { sm: "center" } }}
                         >
                           <Button
                             variant="outlined"
@@ -895,7 +901,11 @@ export default function CreateDataset(props) {
                           : "rgba(148, 163, 184, 0.06)",
                     }}
                   >
-                    <Stack direction="row" spacing={1.5} alignItems="center">
+                    <Stack
+                      direction="row"
+                      spacing={1.5}
+                      sx={{ alignItems: "center" }}
+                    >
                       <CheckCircle2Icon
                         size={18}
                         aria-label={

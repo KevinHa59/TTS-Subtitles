@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { AVAILABLE_MODELS, SUPERTONIC_VOICES } from "../voice-catalog";
+import { AVAILABLE_MODELS, SUPERTONIC_VOICES } from "../utils/voice-catalog";
 import { getAvailableVideoDubbingVoices } from "../src/utils/videoDubbingVoices";
 
 test("includes installed VieNeu Turbo and Supertonic voices and excludes unavailable voices", () => {

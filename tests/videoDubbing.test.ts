@@ -2,15 +2,15 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import express from "express";
-import { createVideoDubbingRouter } from "../videoDubbingRoutes";
+import { createVideoDubbingRouter } from "../server/pages/VideoDubbing/videoDubbingRoutes";
 import { IncomingMessage } from "node:http";
 import { PassThrough, Readable } from "node:stream";
 import { mkdtemp, readdir, rm, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
-import { VideoDubbingManager } from "../videoDubbingManager";
-import { VideoDubbingProjects } from "../videoDubbingProjects";
+import { VideoDubbingManager } from "../server/pages/VideoDubbing/videoDubbingManager";
+import { VideoDubbingProjects } from "../server/pages/VideoDubbing/videoDubbingProjects";
 import { analyzeSrtContent } from "../src/utils/videoDubbingSrt";
 
 const temporaryDirectories: string[] = [];

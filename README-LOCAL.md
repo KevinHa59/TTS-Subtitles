@@ -15,7 +15,7 @@ Các model lớn không cần được tải cùng lúc. Whisper và OCR có th�
 
 | Tính năng | Model/runtime cần thiết | Lựa chọn và vị trí |
 |---|---|---|
-| **TTS từ SRT/TXT, đọc văn bản, kể chuyện, TTS Master trong Video Dubbing** | Piper ONNX voice: mỗi giọng cần file `<voice>.onnx` cùng `<voice>.onnx.json`; eSpeak NG để đọc tiếng Việt có dấu. | Đặt file trong `models/`. Mặc định là `hoaimy-vietnamese-vi-medium-ljkjhi.onnx` và file JSON cùng tên. CSA Voice v3 dùng một model `vi_VN-csa-voice-piper-v3-medium.onnx` cho 5 speaker ID 0–4. Các model Piper khác đã khai báo trong `voice-catalog.ts` gồm Hoài My (các biến thể), Ban Mai, Thanh Niên Tự Tin, Việt Thảo, Huyền Ngọc, Duy Onyx, Doanh Doanh, Dung Dien, Yan 3D, Ngọc Ngạn, Ngọc Huyền, Ngô Không, USLT Ngô Không và các bản News Flash; model custom cũng được hỗ trợ. **Piper weights không tự tải trong app**: chép model và file JSON tương ứng từ PC cũ hoặc tải từ nguồn phát hành của từng giọng; có thể dùng trang nạp model để thêm model custom. |
+| **TTS từ SRT/TXT, đọc văn bản, kể chuyện, TTS Master trong Video Dubbing** | Piper ONNX voice: mỗi giọng cần file `<voice>.onnx` cùng `<voice>.onnx.json`; eSpeak NG để đọc tiếng Việt có dấu. | Đặt file trong `models/`. Mặc định là `hoaimy-vietnamese-vi-medium-ljkjhi.onnx` và file JSON cùng tên. CSA Voice v3 dùng một model `vi_VN-csa-voice-piper-v3-medium.onnx` cho 5 speaker ID 0–4. Các model Piper khác đã khai báo trong `utils/voice-catalog.ts` gồm Hoài My (các biến thể), Ban Mai, Thanh Niên Tự Tin, Việt Thảo, Huyền Ngọc, Duy Onyx, Doanh Doanh, Dung Dien, Yan 3D, Ngọc Ngạn, Ngọc Huyền, Ngô Không, USLT Ngô Không và các bản News Flash; model custom cũng được hỗ trợ. **Piper weights không tự tải trong app**: chép model và file JSON tương ứng từ PC cũ hoặc tải từ nguồn phát hành của từng giọng; có thể dùng trang nạp model để thêm model custom. |
 | **TTS VieNeu** | VieNeu-TTS v3 Turbo; Python package `vieneu` trong môi trường riêng `.venv-vieneu`. | Chọn một file model trong `models/vieneu/`, khuyến nghị `vieneu-v3-turbo-q8_0.gguf` (~1.25 GB); bản BF16 lớn hơn là lựa chọn thay thế. `denoiser.onnx` là tùy chọn. Xem [HD-VIENEU-TTS.md](./HD-VIENEU-TTS.md). |
 | **Làm sạch audio TTS — F5 TTS Vietnamese ViVoice** | F5-TTS Python package, PyTorch và model checkpoint ViVoice. | Tải checkpoint `model_last.pt` (~1.35 GB) và vocabulary ngay trong Setup; lưu tại `models/f5-tts-vivoice/`. Dùng môi trường Python riêng `.venv-f5` (hoặc đặt `F5_TTS_PYTHON`). Với Intel Arc trên Windows, cài PyTorch XPU theo [hướng dẫn PyTorch](https://docs.pytorch.org/docs/stable/notes/get_start_xpu.html); worker tự chọn `xpu` khi khả dụng. Vocos có thể cần tải vào Hugging Face cache ở lần chạy đầu. Bật worker trong menu trang để nạp model một lần và giữ trong bộ nhớ; tắt worker hoặc đóng ứng dụng để giải phóng model. `/api/tts` chỉ tái tạo audio bằng F5 khi gửi `clean: true` và worker đang bật. Model có license CC-BY-NC-SA-4.0, chỉ dùng phi thương mại. |
 | **Nhận diện tiếng nói / chuẩn bị dataset Voice Clone** | Whisper.cpp binary, một Whisper GGML model và FFmpeg (cần FFmpeg để trích audio từ MP4/video). | Mô hình có thể chọn trong trang Clone Giọng và tải/xóa tại Setup: `ggml-base.bin` (~142 MB, nhẹ), `ggml-small.bin` (~466 MB, khuyên dùng tiếng Việt), `ggml-medium.bin` (~1.53 GB), hoặc `ggml-large-v3-turbo.bin` (~1.59 GB). Cần tối thiểu base hoặc small để phiên âm. Whisper.cpp được cài riêng bằng `npm run init:tools` hoặc từ phần quản lý công cụ trong ứng dụng. |
@@ -175,15 +175,17 @@ Bạn **không cần** mở VS Code, không cần gõ lệnh dòng lệnh phức
 | `Start-App.bat`    | Script khởi chạy máy chủ production local và tự mở trình duyệt              |
 | `Stop-App.bat`     | Script dừng an toàn tiến trình ứng dụng trên cổng 3000                      |
 | `server.ts`                    | Máy chủ Express tích hợp PiperNativeTTS, FFmpeg spawning, timeline assembly |
-| `joinAudioManager.ts`          | Quản lý upload theo luồng, ghép theo lô, chuẩn hóa và xác minh WAV          |
-| `joinAudioRoutes.ts`           | API tiến độ, hủy tác vụ và phân phối kết quả Join Audio                     |
+| `server/pages/`                | Các module backend chỉ phục vụ riêng cho từng trang                         |
+| `server/pages/JoinSplitVideo/joinAudioManager.ts` | Quản lý upload theo luồng, ghép theo lô, chuẩn hóa và xác minh WAV |
+| `server/pages/JoinSplitVideo/joinAudioRoutes.ts`  | API tiến độ, hủy tác vụ và phân phối kết quả Join Audio            |
 | `src/components/JoinAudioTab.tsx` | Giao diện thêm tệp, cấu hình chuẩn hóa và nghe thử Join Audio            |
 | `join_audio_storage/`    | Kết quả WAV đã xác minh và dữ liệu tạm của Join Audio                       |
-| `videoDubbingManager.ts`        | Quản lý upload, metadata bền vững, khôi phục và lịch sử job                  |
-| `videoDubbingRoutes.ts`         | API job, history, task và đầu ra Video Dubbing                               |
-| `videoDubbingMaster.ts`         | Điều phối pipeline Đồng Bộ Phụ Đề hiện có cho TTS Master Video Dubbing       |
-| `videoDubbingMedia.ts`           | Điều phối trích audio, trộn, xác minh và xuất MP4 bằng FFmpeg/FFprobe        |
-| `videoDubbingSeparation.ts`      | Kiểm tra Demucs/model cục bộ, tách và xác minh hai track                       |
+| `server/pages/VideoDubbing/videoDubbingManager.ts` | Quản lý upload, metadata bền vững, khôi phục và lịch sử job |
+| `server/pages/VideoDubbing/videoDubbingRoutes.ts`  | API job, history, task và đầu ra Video Dubbing            |
+| `server/pages/VideoDubbing/videoDubbingMaster.ts`  | Điều phối pipeline Đồng Bộ Phụ Đề hiện có cho TTS Master Video Dubbing |
+| `server/pages/VideoDubbing/videoDubbingMedia.ts`   | Điều phối trích audio, trộn, xác minh và xuất MP4 bằng FFmpeg/FFprobe |
+| `server/pages/VideoDubbing/videoDubbingSeparation.ts` | Kiểm tra Demucs/model cục bộ, tách và xác minh hai track |
+| `utils/`                    | Các module backend được chia sẻ giữa nhiều trang                              |
 | `src/components/VideoDubbingTab.tsx` | Giao diện lịch sử job, chọn video/SRT, tạo Master, tách, trộn và xuất MP4 |
 | `models/`                       | Thư mục chứa các mô hình giọng đọc Piper ONNX và file cấu hình              |
 | `jobs_storage/`                 | Thư mục tạm dùng trong lúc ghép nối timeline (tự xóa sau khi xong)          |

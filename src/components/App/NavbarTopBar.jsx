@@ -1,12 +1,9 @@
 import {
-  Captions,
   ChevronDown,
   FileText,
-  Film,
   Menu,
   Settings,
   Sliders,
-  Sparkles,
   Trash2,
   X,
 } from "lucide-react";
@@ -39,15 +36,7 @@ export default function NavbarTopBar({
           {/* Active mode indicator badge on mobile view */}
           <span className="lg:hidden text-[10px] font-medium px-2 py-0.5 rounded-none bg-amber-500/15 text-amber-400 border border-amber-500/30 truncate max-w-[125px] sm:max-w-none">
             {activeTab === "subtitles" && "Đồng Bộ SRT"}
-            {activeTab === "single" && "Đọc Đoạn Văn"}
             {activeTab === "story" && "Kể Truyện"}
-            {activeTab === "bgm" && "Tạo Nhạc Nền"}
-            {activeTab === "voice-clone" && "Clone Giọng"}
-            {activeTab === "video-dubbing" && "Video Dubbing"}
-            {activeTab === "subtitle-ocr" && "OCR Phụ Đề"}
-            {activeTab === "subtitle-editor" && "Dịch & Sửa SRT"}
-            {activeTab === "join-split-video" && "Join / Split Video"}
-            {activeTab === "voice-effects" && "Voice Effects"}
             {activeTab === "file-transfer" && "Transfer"}
           </span>
         </div>
@@ -70,55 +59,12 @@ export default function NavbarTopBar({
           </button>
           <button
             type="button"
-            onClick={() => handleNavigateTab("video-dubbing")}
-            className={`px-3.5 h-full border-r border-slate-800 font-semibold transition-colors flex items-center gap-1.5 whitespace-nowrap cursor-pointer rounded-none text-xs ${
-              activeTab === "video-dubbing"
-                ? "bg-slate-800 text-amber-400 border-b-2 border-b-amber-500 font-bold"
-                : "text-slate-400 hover:text-white hover:bg-slate-800/50"
-            }`}
-          >
-            <Film className="w-3.5 h-3.5" />
-            <span>Video Dubbing</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => handleNavigateTab("subtitle-ocr")}
-            className={`px-3.5 h-full border-r border-slate-800 font-semibold transition-colors flex items-center gap-1.5 whitespace-nowrap cursor-pointer rounded-none text-xs ${
-              activeTab === "subtitle-ocr"
-                ? "bg-slate-800 text-cyan-400 border-b-2 border-b-cyan-500 font-bold"
-                : "text-slate-400 hover:text-white hover:bg-slate-800/50"
-            }`}
-          >
-            <Captions className="w-3.5 h-3.5" />
-            <span>OCR Phụ Đề</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => handleNavigateTab("voice-clone")}
-            className={`px-3.5 h-full border-r border-slate-800 font-semibold transition-colors flex items-center gap-1.5 whitespace-nowrap cursor-pointer rounded-none text-xs ${
-              activeTab === "voice-clone"
-                ? "bg-slate-800 text-amber-400 border-b-2 border-b-amber-500 font-bold"
-                : "text-amber-400 hover:text-amber-200 hover:bg-slate-800/50"
-            }`}
-            title="Trang huấn luyện và Clone giọng nói tiếng Việt bằng Google Colab (/voice-clone)"
-          >
-            <Sparkles className="w-3.5 h-3.5" />
-            <span>Clone Giọng</span>
-          </button>
-          <button
-            type="button"
             onClick={() => setMoreMenuOpen((open) => !open)}
             aria-expanded={moreMenuOpen}
             aria-haspopup="menu"
             className={`px-3.5 h-full border-r border-slate-800 font-semibold transition-colors flex items-center gap-1.5 whitespace-nowrap cursor-pointer rounded-none text-xs ${
               moreMenuOpen ||
-              activeTab === "subtitle-editor" ||
-              activeTab === "single" ||
               activeTab === "story" ||
-              activeTab === "bgm" ||
-              activeTab === "voice-effects" ||
-              activeTab === "srt-from-text" ||
-              activeTab === "join-split-video" ||
               activeTab === "file-transfer"
                 ? "bg-slate-800 text-amber-400 border-b-2 border-b-amber-500 font-bold"
                 : "text-slate-400 hover:text-white hover:bg-slate-800/50"

@@ -4,7 +4,7 @@ import {
   constrainWhisperSegmentsToAudio,
   mergeShortWhisperSegments,
   splitLongWhisperSegment,
-} from "../datasetTranscription";
+} from "../server/pages/VoiceClone/datasetTranscription";
 
 test("splits long Whisper segments at timed word boundaries", () => {
   const tokens = [

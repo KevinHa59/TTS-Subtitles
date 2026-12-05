@@ -26,7 +26,7 @@ const {
   setReceivedFilesDirectory,
   startFileTransferSession,
   stopFileTransferSession,
-} = await import("../fileTransferManager");
+} = await import("../server/pages/FileTransfer/fileTransferManager");
 if (previousLocalAppData === undefined) delete process.env.LOCALAPPDATA;
 else process.env.LOCALAPPDATA = previousLocalAppData;
 if (previousPort === undefined) delete process.env.FILE_TRANSFER_PORT;

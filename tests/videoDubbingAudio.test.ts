@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
-import { normalizeVieNeuAudioForTimeline } from "../videoDubbingAudio";
+import { normalizeVieNeuAudioForTimeline } from "../server/pages/VideoDubbing/videoDubbingAudio";
 
 const temporaryDirectories: string[] = [];
 

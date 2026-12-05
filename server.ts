@@ -30,7 +30,7 @@ import {
   AVAILABLE_MODELS,
   DEFAULT_MODEL,
   LOCAL_MODEL_FILES,
-} from "./voice-catalog";
+} from "./utils/voice-catalog";
 import {
   normalizeVietnameseDollars,
   normalizeVietnameseUnits,
@@ -40,24 +40,24 @@ import {
   getBgmGenerationJob,
   getBgmHistory,
   deleteBgmTrack,
-} from "./bgmService";
+} from "./server/pages/BgmGenerator/bgmService";
 import {
   getBgmSystemStatus,
   startModelDownload,
   cancelModelDownload,
   deleteModel as deleteBgmModel,
-} from "./bgmModelManager";
+} from "./server/pages/BgmGenerator/bgmModelManager";
 import {
   startStoryVideoExport,
   videoExportJobs,
   VIDEO_RESOLUTIONS,
-} from "./storyVideoExporter";
+} from "./server/pages/Story/storyVideoExporter";
 import {
   scanCustomModelsOnDisk,
   registerCustomVoice,
   deleteCustomVoice,
   loadCustomVoices,
-} from "./customVoiceManager";
+} from "./utils/customVoiceManager";
 import {
   prepareOfflineDataset,
   DatasetPreparationProgress,
@@ -75,14 +75,14 @@ import {
   replaceDatasetWithGeneratedTts,
   mergeDatasetZips,
   getAvailableWhisperModels,
-} from "./datasetManager";
+} from "./server/pages/VoiceClone/datasetManager";
 import {
   getSystemToolsStatus,
   startCompileWhisperCpp,
   startDownloadWhisperModel,
   deleteWhisperModel,
   resetCurrentJob,
-} from "./systemToolsManager";
+} from "./utils/systemToolsManager";
 import {
   cancelSubtitleTranslationDownload,
   deleteSubtitleTranslationModel,
@@ -93,7 +93,7 @@ import {
   startSubtitleTranslationEngine,
   stopSubtitleTranslationEngine,
   translateSubtitleCues,
-} from "./subtitleTranslationManager";
+} from "./utils/subtitleTranslationManager";
 import {
   cancelF5TtsAssetDownload,
   cleanF5TtsAudio,
@@ -102,36 +102,36 @@ import {
   startF5TtsAssetDownload,
   stopF5TtsWorker,
   terminateF5TtsWorker,
-} from "./f5TtsManager";
+} from "./utils/f5TtsManager";
 import {
   getGeminiTranslationStatus,
   initializeGeminiTranslation,
   translateWithGemini,
   translateWithGeminiStream,
-} from "./geminiTranslationManager";
+} from "./utils/geminiTranslationManager";
 import {
   getFreeLLMTranslationStatus,
   initializeFreeLLMTranslation,
   translateWithFreeLLM,
-} from "./geminiTranslationManager";
-import { VideoDubbingManager } from "./videoDubbingManager";
-import { VideoDubbingProjects } from "./videoDubbingProjects";
-import { createVideoDubbingRouter } from "./videoDubbingRoutes";
-import { JoinAudioManager } from "./joinAudioManager";
-import { createJoinAudioRouter } from "./joinAudioRoutes";
-import { JoinSplitVideoManager } from "./joinSplitVideoManager";
-import { createJoinSplitVideoRouter } from "./joinSplitVideoRoutes";
+} from "./utils/geminiTranslationManager";
+import { VideoDubbingManager } from "./server/pages/VideoDubbing/videoDubbingManager";
+import { VideoDubbingProjects } from "./server/pages/VideoDubbing/videoDubbingProjects";
+import { createVideoDubbingRouter } from "./server/pages/VideoDubbing/videoDubbingRoutes";
+import { JoinAudioManager } from "./server/pages/JoinSplitVideo/joinAudioManager";
+import { createJoinAudioRouter } from "./server/pages/JoinSplitVideo/joinAudioRoutes";
+import { JoinSplitVideoManager } from "./server/pages/JoinSplitVideo/joinSplitVideoManager";
+import { createJoinSplitVideoRouter } from "./server/pages/JoinSplitVideo/joinSplitVideoRoutes";
 import { createHongguoRouter } from "./src/routes/hongguoRoutes";
-import { VideoDubbingPipelineCoordinator } from "./videoDubbingPipeline";
-import { VideoDubbingMediaCoordinator } from "./videoDubbingMedia";
-import { VideoDubbingSeparationCoordinator } from "./videoDubbingSeparation";
+import { VideoDubbingPipelineCoordinator } from "./server/pages/VideoDubbing/videoDubbingPipeline";
+import { VideoDubbingMediaCoordinator } from "./server/pages/VideoDubbing/videoDubbingMedia";
+import { VideoDubbingSeparationCoordinator } from "./server/pages/VideoDubbing/videoDubbingSeparation";
 import {
   VideoDubbingMasterCoordinator,
   VideoDubbingMasterRequest,
-} from "./videoDubbingMaster";
-import { VideoDubbingMasterEditCoordinator } from "./videoDubbingMasterEdit";
-import { normalizeVieNeuAudioForTimeline } from "./videoDubbingAudio";
-import { vieneuWorkerPool } from "./vieneuWorkerPool";
+} from "./server/pages/VideoDubbing/videoDubbingMaster";
+import { VideoDubbingMasterEditCoordinator } from "./server/pages/VideoDubbing/videoDubbingMasterEdit";
+import { normalizeVieNeuAudioForTimeline } from "./server/pages/VideoDubbing/videoDubbingAudio";
+import { vieneuWorkerPool } from "./utils/vieneuWorkerPool";
 import {
   cancelSupertonicDownload,
   deleteSupertonicCore,
@@ -145,7 +145,7 @@ import {
   startSupertonicCoreDownload,
   startSupertonicVoiceDownload,
   synthesizeSupertonicToWavBuffer,
-} from "./supertonicManager";
+} from "./utils/supertonicManager";
 import {
   cancelCharacterCardReferenceScanJob,
   cancelSubtitleOcrInstall,
@@ -163,18 +163,18 @@ import {
   startSubtitleOcrWorker,
   stopSubtitleOcrWorker,
   type OcrJobOptions,
-} from "./subtitleOcrManager";
+} from "./server/pages/SubtitleOcr/subtitleOcrManager";
 import {
   getGpuExecutionSettings,
   saveGpuExecutionSettings,
-} from "./gpuExecutionSettings";
+} from "./utils/gpuExecutionSettings";
 import {
   getFileTransferStatus,
   respondToFileTransferRequest,
   setReceivedFilesDirectory,
   startFileTransferSession,
   stopFileTransferSession,
-} from "./fileTransferManager";
+} from "./server/pages/FileTransfer/fileTransferManager";
 import freeLLMAPIchatRoutes from "./src/routes/freellmapi-chat";
 import freeLLMAPItranlationRoutes from "./src/routes/freellmapi-translation";
 import voiceBlend from "./src/routes/voice-blend";

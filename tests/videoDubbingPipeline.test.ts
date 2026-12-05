@@ -12,12 +12,12 @@ import {
   VideoDubbingSeparationAvailability,
   VideoDubbingMixerSettings,
 } from "../src/types/videoDubbing";
-import { VideoDubbingManager } from "../videoDubbingManager";
-import { VideoDubbingMasterCoordinator } from "../videoDubbingMaster";
-import { VideoDubbingMediaCoordinator } from "../videoDubbingMedia";
-import { VideoDubbingPipelineCoordinator } from "../videoDubbingPipeline";
-import { createVideoDubbingRouter } from "../videoDubbingRoutes";
-import { VideoDubbingSeparationCoordinator } from "../videoDubbingSeparation";
+import { VideoDubbingManager } from "../server/pages/VideoDubbing/videoDubbingManager";
+import { VideoDubbingMasterCoordinator } from "../server/pages/VideoDubbing/videoDubbingMaster";
+import { VideoDubbingMediaCoordinator } from "../server/pages/VideoDubbing/videoDubbingMedia";
+import { VideoDubbingPipelineCoordinator } from "../server/pages/VideoDubbing/videoDubbingPipeline";
+import { createVideoDubbingRouter } from "../server/pages/VideoDubbing/videoDubbingRoutes";
+import { VideoDubbingSeparationCoordinator } from "../server/pages/VideoDubbing/videoDubbingSeparation";
 
 const temporaryDirectories: string[] = [];
 

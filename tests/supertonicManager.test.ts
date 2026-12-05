@@ -6,7 +6,7 @@ import {
   getSupertonicStatus,
   isSupertonicVoiceReady,
   preprocessSupertonicText,
-} from "../supertonicManager";
+} from "../utils/supertonicManager";
 
 test("preprocessSupertonicText normalizes Vietnamese text and wraps language token", () => {
   const out = preprocessSupertonicText("Xin chào <laugh> — test , ok", "vi");

@@ -1,4 +1,4 @@
-import { getSystemToolsStatus, startCompileWhisperCpp, startDownloadWhisperModel, getCurrentJob } from "../systemToolsManager.js";
+import { getSystemToolsStatus, startCompileWhisperCpp, startDownloadWhisperModel, getCurrentJob } from "../utils/systemToolsManager.js";
 
 async function main() {
   console.log("=================================================");

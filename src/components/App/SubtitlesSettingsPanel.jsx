@@ -1,5 +1,4 @@
 import { AlertTriangle, PanelLeftClose, Sliders } from "lucide-react";
-import CompletionChimeCard from "./CompletionChimeCard";
 import NormalizationCard from "./NormalizationCard";
 import ProjectConfigCard from "./ProjectConfigCard";
 import SubtitleUploadCard from "./SubtitleUploadCard";
@@ -50,8 +49,6 @@ export default function SubtitlesSettingsPanel({
   setShowSettingsDrawer,
   setShowSrtEditor,
   setShowVoiceModal,
-  setSoundNotificationEnabled,
-  setSoundOnlyWhenUnfocused,
   setSpeedPriority,
   setSrtRawText,
   setTrimEndMs,
@@ -60,8 +57,6 @@ export default function SubtitlesSettingsPanel({
   setVideoDurationStr,
   showSettingsDrawer,
   showSrtEditor,
-  soundNotificationEnabled,
-  soundOnlyWhenUnfocused,
   speedPriority,
   srtRawText,
   subtitles,
@@ -173,14 +168,6 @@ export default function SubtitlesSettingsPanel({
         normalizeNumbers={normalizeNumbers}
         setNormalizeNumbers={setNormalizeNumbers}
         setShowPronunciationModal={setShowPronunciationModal}
-      />
-
-      {/* 5. Notification Sound & Panel Card */}
-      <CompletionChimeCard
-        setSoundNotificationEnabled={setSoundNotificationEnabled}
-        setSoundOnlyWhenUnfocused={setSoundOnlyWhenUnfocused}
-        soundNotificationEnabled={soundNotificationEnabled}
-        soundOnlyWhenUnfocused={soundOnlyWhenUnfocused}
       />
 
       {/* Subtitle Warnings list if any */}

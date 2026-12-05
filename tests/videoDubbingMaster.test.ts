@@ -7,12 +7,12 @@ import os from "node:os";
 import { Readable } from "node:stream";
 import { after, test } from "node:test";
 import { TimelineJob, SubtitleItem } from "../src/types/subtitles";
-import { VideoDubbingManager } from "../videoDubbingManager";
-import { createVideoDubbingRouter } from "../videoDubbingRoutes";
+import { VideoDubbingManager } from "../server/pages/VideoDubbing/videoDubbingManager";
+import { createVideoDubbingRouter } from "../server/pages/VideoDubbing/videoDubbingRoutes";
 import {
   VideoDubbingMasterCoordinator,
   VideoDubbingMasterRequest,
-} from "../videoDubbingMaster";
+} from "../server/pages/VideoDubbing/videoDubbingMaster";
 
 const temporaryDirectories: string[] = [];
 

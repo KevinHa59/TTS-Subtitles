@@ -10,9 +10,9 @@ import { after, test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import SubtitleOverlayRenderer from "../src/components/SubtitleOverlayRenderer";
-import { VideoDubbingManager } from "../videoDubbingManager";
-import { createVideoDubbingRouter } from "../videoDubbingRoutes";
-import { VideoDubbingMediaCoordinator } from "../videoDubbingMedia";
+import { VideoDubbingManager } from "../server/pages/VideoDubbing/videoDubbingManager";
+import { createVideoDubbingRouter } from "../server/pages/VideoDubbing/videoDubbingRoutes";
+import { VideoDubbingMediaCoordinator } from "../server/pages/VideoDubbing/videoDubbingMedia";
 
 const temporaryDirectories: string[] = [];
 

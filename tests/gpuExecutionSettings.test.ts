@@ -8,7 +8,7 @@ const settingsRoot = fs.mkdtempSync(path.join(os.tmpdir(), "piper-gpu-settings-"
 const previousLocalAppData = process.env.LOCALAPPDATA;
 process.env.LOCALAPPDATA = settingsRoot;
 const { getGpuExecutionSettings, saveGpuExecutionSettings, shouldUseGpu } =
-  await import("../gpuExecutionSettings");
+  await import("../utils/gpuExecutionSettings");
 if (previousLocalAppData === undefined) delete process.env.LOCALAPPDATA;
 else process.env.LOCALAPPDATA = previousLocalAppData;
 

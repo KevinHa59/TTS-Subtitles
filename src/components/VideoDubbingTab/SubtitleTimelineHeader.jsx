@@ -1,6 +1,7 @@
 import { LoaderCircle, Plus, Scissors, Trash2 } from "lucide-react";
 
 import { useVideoDubbing } from "./VideoDubbingContext";
+import ButtonMulti from "../customs/ButtonMulti";
 
 export default function SubtitleTimelineHeader(props) {
   const context = useVideoDubbing();
@@ -42,9 +43,15 @@ export default function SubtitleTimelineHeader(props) {
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div className="flex items-center gap-2 text-[10px] text-slate-400">
         <span>{previewSubtitleCues.length} câu</span>
-        <button
-          type="button"
+        <ButtonMulti
+          label={"Câu"}
+          startIcon={<Plus className="h-3 w-3" />}
+          size="small"
+          variant="outlined"
           disabled={!job}
+          sx={{
+            fontSize: "0.55rem",
+          }}
           onClick={() => {
             const duration = Math.max(
               0.1,
@@ -63,27 +70,39 @@ export default function SubtitleTimelineHeader(props) {
             setSubtitlesEnabled(true);
             updatePreviewSubtitleCues((cues) => [...cues, cue]);
           }}
-          className="inline-flex items-center gap-1 rounded-md border border-cyan-500/30 px-2 py-1 text-cyan-200 hover:bg-cyan-950/40 disabled:cursor-not-allowed disabled:opacity-40"
         >
-          <Plus className="h-3 w-3" />
-          Câu
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            const nextNumber = textTracks.length + 1;
-            const track = {
-              id: `text-track-${crypto.randomUUID()}`,
-              name: `TEXT ${nextNumber}`,
-            };
-            setTextTracks((tracks) => [...tracks, track]);
-            setActiveTextTrackId(track.id);
-          }}
-          className="inline-flex items-center gap-1 rounded-md border border-violet-500/30 px-2 py-1 text-violet-200 hover:bg-violet-950/40"
-        >
-          <Plus className="h-3 w-3" />
-          Timeline
-        </button>
+          <ButtonMulti.Item
+            icon={<Plus className="h-3 w-3" />}
+            size="small"
+            variant="outlined"
+            disabled={!job || !textTracks.length}
+            onClick={() => addTextOverlayToTrack()}
+          >
+            Text
+          </ButtonMulti.Item>
+          <ButtonMulti.Item
+            icon={<Plus className="h-3 w-3" />}
+            onClick={() => {
+              const nextNumber = textTracks.length + 1;
+              const track = {
+                id: `text-track-${crypto.randomUUID()}`,
+                name: `TEXT ${nextNumber}`,
+              };
+              setTextTracks((tracks) => [...tracks, track]);
+              setActiveTextTrackId(track.id);
+            }}
+          >
+            Timeline
+          </ButtonMulti.Item>
+          <ButtonMulti.Item
+            icon={<Plus className="h-3 w-3" />}
+            disabled={!job || !textTracks.length}
+            onClick={() => addTextOverlayToTrack("character-card")}
+          >
+            Card nhân vật
+          </ButtonMulti.Item>
+        </ButtonMulti>
+
         <button
           type="button"
           disabled={!textTracks.some((track) => track.id === activeTextTrackId)}
@@ -93,26 +112,9 @@ export default function SubtitleTimelineHeader(props) {
           className="inline-flex items-center gap-1 rounded-md border border-rose-500/30 px-2 py-1 text-rose-200 hover:bg-rose-950/30 disabled:cursor-not-allowed disabled:opacity-40"
         >
           <Trash2 className="h-3 w-3" />
-          Xóa timeline
+          Timeline
         </button>
-        <button
-          type="button"
-          disabled={!job || !textTracks.length}
-          onClick={() => addTextOverlayToTrack()}
-          className="inline-flex items-center gap-1 rounded-md border border-violet-500/30 px-2 py-1 text-violet-200 hover:bg-violet-950/40 disabled:cursor-not-allowed disabled:opacity-40"
-        >
-          <Plus className="h-3 w-3" />
-          Text
-        </button>
-        <button
-          type="button"
-          disabled={!job || !textTracks.length}
-          onClick={() => addTextOverlayToTrack("character-card")}
-          className="inline-flex items-center gap-1 rounded-md border border-amber-500/30 px-2 py-1 text-amber-200 hover:bg-amber-950/40 disabled:cursor-not-allowed disabled:opacity-40"
-        >
-          <Plus className="h-3 w-3" />
-          Card nhân vật
-        </button>
+
         <button
           type="button"
           disabled={!job || !job.metadata || isMediaProcessing}

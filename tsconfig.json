@@ -21,12 +21,8 @@
   "include": [
     "src/**/*",
     "server.ts",
-    "datasetManager.ts",
-    "customVoiceManager.ts",
-    "voice-catalog.ts",
-    "bgmService.ts",
-    "bgmModelManager.ts",
-    "storyVideoExporter.ts"
+    "server/pages/**/*",
+    "utils/**/*"
   ],
   "exclude": [
     "node_modules",

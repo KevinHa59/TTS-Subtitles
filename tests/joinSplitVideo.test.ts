@@ -6,7 +6,7 @@ import path from "node:path";
 import { Readable } from "node:stream";
 import type { IncomingMessage } from "node:http";
 import { test } from "node:test";
-import { JoinSplitVideoManager } from "../joinSplitVideoManager";
+import { JoinSplitVideoManager } from "../server/pages/JoinSplitVideo/joinSplitVideoManager";
 
 test("uploads, analyzes, frame-cuts, and joins compatible video without re-encoding", async (t) => {
   try {

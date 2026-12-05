@@ -3,8 +3,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
-import { VideoDubbingManager } from "../videoDubbingManager";
-import { VideoDubbingMasterEditCoordinator } from "../videoDubbingMasterEdit";
+import { VideoDubbingManager } from "../server/pages/VideoDubbing/videoDubbingManager";
+import { VideoDubbingMasterEditCoordinator } from "../server/pages/VideoDubbing/videoDubbingMasterEdit";
 
 const temporaryDirectories: string[] = [];
 
