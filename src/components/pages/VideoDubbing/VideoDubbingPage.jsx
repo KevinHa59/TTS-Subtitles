@@ -75,7 +75,16 @@ import SubtitleBackgroundPickerModal from "../../VideoDubbingTab/SubtitleBackgro
 import VideoDubbingHeader from "../../VideoDubbingTab/VideoDubbingHeader";
 import WorkspaceColumn from "../../VideoDubbingTab/WorkspaceColumn";
 import { VideoDubbingProvider } from "../../VideoDubbingTab/VideoDubbingContext";
-import { Stack, Typography } from "@mui/material";
+import {
+  Button,
+  ButtonGroup,
+  Divider,
+  Paper,
+  Stack,
+  Typography,
+} from "@mui/material";
+import { resolveSrtDownloadHelper } from "./resolveSrtDownload";
+import { renderVideoActionsHelper } from "./RenderVideoActions";
 
 export default function VideoDubbingPage() {
   const { soundNotificationEnabled, soundOnlyWhenUnfocused } =
@@ -376,10 +385,7 @@ export default function VideoDubbingPage() {
   const previewControllerRef = useRef(null);
   const previewJobIdRef = useRef(null);
   const previewTrackKeyRef = useRef(null);
-  useEffect(
-    () => () => setVideoDubbingPreviewTimes(0, 0),
-    [],
-  );
+  useEffect(() => () => setVideoDubbingPreviewTimes(0, 0), []);
   useEffect(() => {
     if (!coverEditorFile) {
       setCoverEditorPreviewUrl(null);
@@ -3147,47 +3153,56 @@ export default function VideoDubbingPage() {
     ).values(),
   );
   const resolveSrtDownload = (targetJob) => {
-    const queueRow = queueRows.find(
-      ({ video: queuedVideo }) => queuedVideo?.job?.id === targetJob.id,
-    );
-    const hasTimelineOverride = Object.prototype.hasOwnProperty.call(
+    resolveSrtDownloadHelper(
+      targetJob,
+      queueRows,
       subtitleCueOverridesByVideoId,
-      targetJob.id,
+      job,
+      srt,
+      activeProject,
+      fileStem,
     );
-    const cues = hasTimelineOverride
-      ? subtitleCueOverridesByVideoId[targetJob.id]
-      : queueRow?.subtitle?.analysis?.items?.length
-        ? queueRow.subtitle.analysis.items
-        : job?.id === targetJob.id && srt?.analysis?.items?.length
-          ? srt.analysis.items
-          : targetJob.overlaySettings?.subtitles || [];
-    if (!cues?.some((cue) => typeof cue.text === "string" && cue.text.trim())) {
-      return null;
-    }
-    const matchedProjectSrt = activeProject?.sourceSrts?.find(
-      (source) =>
-        source.videoId === targetJob.id ||
-        (!source.videoId &&
-          source.matchByName !== false &&
-          fileStem(source.fileName) === fileStem(targetJob.fileName)),
-    );
-    const originalFileName =
-      queueRow?.subtitle?.fileName ||
-      matchedProjectSrt?.fileName ||
-      (activeProject?.activeJobId === targetJob.id
-        ? activeProject.srt?.fileName
-        : undefined);
-    return {
-      fileName:
-        originalFileName?.split(/[\\/]/).pop() ||
-        `${
-          targetJob.fileName
-            .split(/[\\/]/)
-            .pop()
-            ?.replace(/\.[^.]+$/, "") || "subtitles"
-        }.srt`,
-      cues: [...cues],
-    };
+    // const queueRow = queueRows.find(
+    //   ({ video: queuedVideo }) => queuedVideo?.job?.id === targetJob.id,
+    // );
+    // const hasTimelineOverride = Object.prototype.hasOwnProperty.call(
+    //   subtitleCueOverridesByVideoId,
+    //   targetJob.id,
+    // );
+    // const cues = hasTimelineOverride
+    //   ? subtitleCueOverridesByVideoId[targetJob.id]
+    //   : queueRow?.subtitle?.analysis?.items?.length
+    //     ? queueRow.subtitle.analysis.items
+    //     : job?.id === targetJob.id && srt?.analysis?.items?.length
+    //       ? srt.analysis.items
+    //       : targetJob.overlaySettings?.subtitles || [];
+    // if (!cues?.some((cue) => typeof cue.text === "string" && cue.text.trim())) {
+    //   return null;
+    // }
+    // const matchedProjectSrt = activeProject?.sourceSrts?.find(
+    //   (source) =>
+    //     source.videoId === targetJob.id ||
+    //     (!source.videoId &&
+    //       source.matchByName !== false &&
+    //       fileStem(source.fileName) === fileStem(targetJob.fileName)),
+    // );
+    // const originalFileName =
+    //   queueRow?.subtitle?.fileName ||
+    //   matchedProjectSrt?.fileName ||
+    //   (activeProject?.activeJobId === targetJob.id
+    //     ? activeProject.srt?.fileName
+    //     : undefined);
+    // return {
+    //   fileName:
+    //     originalFileName?.split(/[\\/]/).pop() ||
+    //     `${
+    //       targetJob.fileName
+    //         .split(/[\\/]/)
+    //         .pop()
+    //         ?.replace(/\.[^.]+$/, "") || "subtitles"
+    //     }.srt`,
+    //   cues: [...cues],
+    // };
   };
   const allSrtDownloadTargets = allVideosJobs.flatMap((targetJob) => {
     const resolved = resolveSrtDownload(targetJob);
@@ -5427,200 +5442,245 @@ export default function VideoDubbingPage() {
     );
   };
   const renderVideoActions = (targetJob) => {
-    const isCurrentJob = job?.id === targetJob.id;
-    const autoPipelineRunning = isCurrentJob && isAutoPipelineRunning;
-    const finalMixRunning = isCurrentJob && finalMix?.status === "running";
-    const exportRunning = isCurrentJob && videoExport?.status === "running";
-    const hasSrtToDownload = Boolean(resolveSrtDownload(targetJob));
-    const hasVideoToDownload = Boolean(
-      targetJob.exportedVideoFileName && targetJob.videoExport?.sizeBytes,
+    return renderVideoActionsHelper(
+      targetJob,
+
+      job,
+      isAutoPipelineRunning,
+      finalMix,
+      videoExport,
+
+      allVideosRunning,
+      allVideosActionDisabled,
+
+      canStartAutoPipeline,
+      canRenderFinalMix,
+      canExportVideo,
+
+      logoUploading,
+      separationAvailability,
+
+      audioUpdateErrors,
+
+      resolveSrtDownload,
+      downloadSrtForJob,
+      updateRenderedAudio,
+
+      startAutoPipeline,
+      cancelAutoPipeline,
+
+      startFinalMix,
+      cancelFinalMix,
+
+      startVideoExport,
+      cancelMediaTask,
+
+      runAllVideosAction,
     );
-    const audioUpdateRunning =
-      targetJob.videoExport?.status === "running" &&
-      targetJob.videoExport.detail?.toLowerCase().includes("audio");
-    return (
-      <div className="flex w-full flex-col gap-1.5">
-        <div className="flex w-full flex-row gap-1 justify-between">
-          <button
-            type="button"
-            onClick={() =>
-              void (autoPipelineRunning
-                ? cancelAutoPipeline()
-                : startAutoPipeline())
-            }
-            disabled={
-              allVideosRunning ||
-              !isCurrentJob ||
-              (!autoPipelineRunning && !canStartAutoPipeline)
-            }
-            title={
-              autoPipelineRunning
-                ? "Hủy Auto Pipeline"
-                : "Tạo TTS Master cho video này"
-            }
-            aria-label={
-              autoPipelineRunning
-                ? "Hủy Auto Pipeline"
-                : `TTS ${targetJob.fileName}`
-            }
-            className="rounded-none border border-indigo-400/35 bg-indigo-950/20 px-1.5 py-1 text-xs font-semibold text-indigo-100 hover:bg-indigo-950/40 disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            {autoPipelineRunning ? "Hủy TTS" : "TTS"}
-          </button>
-          <button
-            type="button"
-            onClick={(event) => {
-              event.stopPropagation();
-              void runAllVideosAction("demucs", [targetJob]);
-            }}
-            disabled={
-              allVideosActionDisabled ||
-              !targetJob.metadata?.audioCodec ||
-              targetJob.separation?.status === "processing" ||
-              separationAvailability?.status !== "ready"
-            }
-            title={
-              targetJob.separation?.status === "processing"
-                ? "Demucs đang chạy"
-                : separationAvailability?.status === "ready"
-                  ? "Tách vocals và instrumental cho video này"
-                  : separationAvailability?.message || "Demucs chưa sẵn sàng"
-            }
-            aria-label={`Demucs ${targetJob.fileName}`}
-            className="rounded-none border border-violet-400/35 bg-violet-950/20 px-1.5 py-1 text-xs font-semibold text-violet-100 hover:bg-violet-950/40 disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            {targetJob.separation?.status === "processing"
-              ? "Đang tách"
-              : "Demucs"}
-          </button>
-          <button
-            type="button"
-            onClick={() =>
-              void (finalMixRunning ? cancelFinalMix() : startFinalMix())
-            }
-            disabled={
-              allVideosRunning ||
-              !isCurrentJob ||
-              (!finalMixRunning && !canRenderFinalMix)
-            }
-            title={
-              finalMixRunning ? "Hủy render final mix" : "Render final mix"
-            }
-            aria-label={
-              finalMixRunning
-                ? "Hủy render final mix"
-                : `Mix Audio ${targetJob.fileName}`
-            }
-            className="rounded-none border border-cyan-400/35 bg-cyan-950/20 px-1.5 py-1 text-xs font-semibold text-cyan-100 hover:bg-cyan-950/40 disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            {finalMixRunning ? "Hủy Mix" : "Mix Audio"}
-          </button>
-          <button
-            type="button"
-            onClick={() =>
-              void (exportRunning
-                ? cancelMediaTask("export")
-                : startVideoExport())
-            }
-            disabled={
-              allVideosRunning ||
-              !isCurrentJob ||
-              (!exportRunning && (!canExportVideo || logoUploading))
-            }
-            title={exportRunning ? "Hủy export" : "Export video"}
-            aria-label={
-              exportRunning ? "Hủy export" : `Render ${targetJob.fileName}`
-            }
-            className="rounded-none border border-sky-400/35 bg-sky-950/20 px-1.5 py-1 text-xs font-semibold text-sky-100 hover:bg-sky-950/40 disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            {exportRunning ? "Hủy" : "Render"}
-          </button>
-          <button
-            type="button"
-            onClick={(event) => {
-              event.stopPropagation();
-              downloadSrtForJob(targetJob);
-            }}
-            disabled={!hasSrtToDownload}
-            title={
-              hasSrtToDownload
-                ? "Tải phụ đề SRT đã chỉnh sửa"
-                : "Video này chưa có phụ đề"
-            }
-            aria-label={`Tải SRT ${targetJob.fileName}`}
-            className="rounded-none border border-emerald-500/35 bg-emerald-950/20 px-1.5 py-1 text-xs font-semibold text-emerald-100 hover:bg-emerald-950/40 disabled:cursor-not-allowed disabled:opacity-40 flex items-center justify-center gap-1"
-          >
-            <Download className="h-3.5 w-3.5" />
-            <span>SRT</span>
-          </button>
-          {hasVideoToDownload ? (
-            <a
-              href={`/api/video-dubbing/jobs/${targetJob.id}/download`}
-              download={
-                targetJob.exportedVideoFileName ||
-                `${targetJob.fileName.replace(/\.[^.]+$/, "")}_merged.mp4`
-              }
-              onClick={(event) => event.stopPropagation()}
-              title={
-                targetJob.videoExport?.status === "stale"
-                  ? "Tải MP4 đã render trước đó (cài đặt hiện tại đã thay đổi)"
-                  : "Tải video đã render"
-              }
-              aria-label={`Tải Video ${targetJob.fileName}`}
-              className="inline-flex items-center justify-center gap-1 rounded-none border border-emerald-500/35 bg-emerald-950/20 px-1.5 py-1 text-xs font-semibold text-emerald-100 hover:bg-emerald-950/40"
-            >
-              <Download className="h-3.5 w-3.5" />
-              <span>MP4</span>
-            </a>
-          ) : (
-            <button
-              type="button"
-              disabled
-              title="Render video trước khi tải"
-              aria-label={`Tải Video ${targetJob.fileName} (chưa sẵn sàng)`}
-              className="inline-flex items-center justify-center gap-1 rounded-none border border-emerald-500/35 bg-emerald-950/10 px-1.5 py-1 text-xs font-semibold text-emerald-100 opacity-40 cursor-not-allowed"
-            >
-              <Download className="h-3.5 w-3.5" />
-              <span>MP4</span>
-            </button>
-          )}
-        </div>
-        <div className="flex w-full flex-row gap-1">
-          <button
-            type="button"
-            onClick={(event) => {
-              event.stopPropagation();
-              void updateRenderedAudio(targetJob);
-            }}
-            disabled={
-              !hasVideoToDownload ||
-              targetJob.videoExport?.status === "running" ||
-              targetJob.finalMix?.status === "running" ||
-              allVideosRunning
-            }
-            title={
-              !hasVideoToDownload
-                ? "Hãy render video trước"
-                : "Thay audio MP4 bằng Final Mix mới, không mã hóa lại hình ảnh"
-            }
-            aria-label={`Cập nhật Audio MP4 ${targetJob.fileName}`}
-            className="col-span-3 inline-flex items-center justify-center gap-1.5 rounded-none border border-fuchsia-400/35 bg-fuchsia-950/20 px-2 py-1.5 text-xs font-semibold text-fuchsia-100 hover:bg-fuchsia-950/40 disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            {audioUpdateRunning && (
-              <LoaderCircle className="h-3.5 w-3.5 animate-spin" />
-            )}
-            {audioUpdateRunning
-              ? "Đang cập nhật Audio MP4…"
-              : "⚡ Cập nhật Audio MP4"}
-          </button>
-        </div>
-        {audioUpdateErrors[targetJob.id] && (
-          <p className="text-[10px] leading-snug text-rose-300" role="alert">
-            {audioUpdateErrors[targetJob.id]}
-          </p>
-        )}
-      </div>
-    );
+    // const isCurrentJob = job?.id === targetJob.id;
+    // const autoPipelineRunning = isCurrentJob && isAutoPipelineRunning;
+    // const finalMixRunning = isCurrentJob && finalMix?.status === "running";
+    // const exportRunning = isCurrentJob && videoExport?.status === "running";
+    // const hasSrtToDownload = Boolean(resolveSrtDownload(targetJob));
+    // const hasVideoToDownload = Boolean(
+    //   targetJob.exportedVideoFileName && targetJob.videoExport?.sizeBytes,
+    // );
+    // const audioUpdateRunning =
+    //   targetJob.videoExport?.status === "running" &&
+    //   targetJob.videoExport.detail?.toLowerCase().includes("audio");
+    // return (
+    //   <Paper
+    //     sx={(theme) => ({
+    //       display: "flex",
+    //       flexDirection: "column",
+    //       gap: 1.5,
+    //       width: "100%",
+    //       background: theme.palette.background.default,
+    //     })}
+    //   >
+    //     <Stack direction="row">
+    //       <Button
+    //         size="small"
+    //         onClick={() =>
+    //           void (autoPipelineRunning
+    //             ? cancelAutoPipeline()
+    //             : startAutoPipeline())
+    //         }
+    //         disabled={
+    //           allVideosRunning ||
+    //           !isCurrentJob ||
+    //           (!autoPipelineRunning && !canStartAutoPipeline)
+    //         }
+    //         title={
+    //           autoPipelineRunning
+    //             ? "Hủy Auto Pipeline"
+    //             : "Tạo TTS Master cho video này"
+    //         }
+    //         sx={{ fontSize: "12px" }}
+    //         aria-label={
+    //           autoPipelineRunning
+    //             ? "Hủy Auto Pipeline"
+    //             : `TTS ${targetJob.fileName}`
+    //         }
+    //       >
+    //         {autoPipelineRunning ? "Hủy TTS" : "TTS"}
+    //       </Button>
+    //       {/* <Divider flexItems orientation="vertical" /> */}
+    //       <Button
+    //         size="small"
+    //         onClick={(event) => {
+    //           event.stopPropagation();
+    //           void runAllVideosAction("demucs", [targetJob]);
+    //         }}
+    //         disabled={
+    //           allVideosActionDisabled ||
+    //           !targetJob.metadata?.audioCodec ||
+    //           targetJob.separation?.status === "processing" ||
+    //           separationAvailability?.status !== "ready"
+    //         }
+    //         title={
+    //           targetJob.separation?.status === "processing"
+    //             ? "Demucs đang chạy"
+    //             : separationAvailability?.status === "ready"
+    //               ? "Tách vocals và instrumental cho video này"
+    //               : separationAvailability?.message || "Demucs chưa sẵn sàng"
+    //         }
+    //         sx={{ fontSize: "12px" }}
+    //         aria-label={`Demucs ${targetJob.fileName}`}
+    //       >
+    //         {targetJob.separation?.status === "processing"
+    //           ? "Đang tách"
+    //           : "Demucs"}
+    //       </Button>
+    //       <Button
+    //         size="small"
+    //         onClick={() =>
+    //           void (finalMixRunning ? cancelFinalMix() : startFinalMix())
+    //         }
+    //         disabled={
+    //           allVideosRunning ||
+    //           !isCurrentJob ||
+    //           (!finalMixRunning && !canRenderFinalMix)
+    //         }
+    //         title={
+    //           finalMixRunning ? "Hủy render final mix" : "Render final mix"
+    //         }
+    //         sx={{ fontSize: "12px" }}
+    //         aria-label={
+    //           finalMixRunning
+    //             ? "Hủy render final mix"
+    //             : `Mix Audio ${targetJob.fileName}`
+    //         }
+    //       >
+    //         {finalMixRunning ? "Hủy Mix" : "Mix Audio"}
+    //       </Button>
+    //       <Button
+    //         size="small"
+    //         onClick={() =>
+    //           void (exportRunning
+    //             ? cancelMediaTask("export")
+    //             : startVideoExport())
+    //         }
+    //         disabled={
+    //           allVideosRunning ||
+    //           !isCurrentJob ||
+    //           (!exportRunning && (!canExportVideo || logoUploading))
+    //         }
+    //         title={exportRunning ? "Hủy export" : "Export video"}
+    //         sx={{ fontSize: "12px" }}
+    //         aria-label={
+    //           exportRunning ? "Hủy export" : `Render ${targetJob.fileName}`
+    //         }
+    //       >
+    //         {exportRunning ? "Hủy" : "Render"}
+    //       </Button>
+    //       <Button
+    //         size="small"
+    //         onClick={(event) => {
+    //           event.stopPropagation();
+    //           downloadSrtForJob(targetJob);
+    //         }}
+    //         disabled={!hasSrtToDownload}
+    //         title={
+    //           hasSrtToDownload
+    //             ? "Tải phụ đề SRT đã chỉnh sửa"
+    //             : "Video này chưa có phụ đề"
+    //         }
+    //         sx={{ fontSize: "12px" }}
+    //         aria-label={`Tải SRT ${targetJob.fileName}`}
+    //       >
+    //         <Download className="h-3.5 w-3.5" />
+    //         <span>SRT</span>
+    //       </Button>
+    //       {hasVideoToDownload ? (
+    //         <a
+    //           href={`/api/video-dubbing/jobs/${targetJob.id}/download`}
+    //           download={
+    //             targetJob.exportedVideoFileName ||
+    //             `${targetJob.fileName.replace(/\.[^.]+$/, "")}_merged.mp4`
+    //           }
+    //           onClick={(event) => event.stopPropagation()}
+    //           title={
+    //             targetJob.videoExport?.status === "stale"
+    //               ? "Tải MP4 đã render trước đó (cài đặt hiện tại đã thay đổi)"
+    //               : "Tải video đã render"
+    //           }
+    //           aria-label={`Tải Video ${targetJob.fileName}`}
+    //           className="inline-flex items-center justify-center gap-1 rounded-none border border-emerald-500/35 bg-emerald-950/20 px-1.5 py-1 text-xs font-semibold text-emerald-100 hover:bg-emerald-950/40"
+    //         >
+    //           <Download className="h-3.5 w-3.5" />
+    //           <span>MP4</span>
+    //         </a>
+    //       ) : (
+    //         <Button
+    //           size="small"
+    //           disabled
+    //           title="Render video trước khi tải"
+    //           aria-label={`Tải Video ${targetJob.fileName} (chưa sẵn sàng)`}
+    //           sx={{ fontSize: "12px" }}
+    //         >
+    //           <Download className="h-3.5 w-3.5" />
+    //           <span>MP4</span>
+    //         </Button>
+    //       )}
+    //     </Stack>
+
+    //     <div className="flex w-full flex-row gap-1">
+    //       <button
+    //         type="button"
+    //         onClick={(event) => {
+    //           event.stopPropagation();
+    //           void updateRenderedAudio(targetJob);
+    //         }}
+    //         disabled={
+    //           !hasVideoToDownload ||
+    //           targetJob.videoExport?.status === "running" ||
+    //           targetJob.finalMix?.status === "running" ||
+    //           allVideosRunning
+    //         }
+    //         title={
+    //           !hasVideoToDownload
+    //             ? "Hãy render video trước"
+    //             : "Thay audio MP4 bằng Final Mix mới, không mã hóa lại hình ảnh"
+    //         }
+    //         aria-label={`Cập nhật Audio MP4 ${targetJob.fileName}`}
+    //         className="col-span-3 inline-flex items-center justify-center gap-1.5 rounded-none border border-fuchsia-400/35 bg-fuchsia-950/20 px-2 py-1.5 text-xs font-semibold text-fuchsia-100 hover:bg-fuchsia-950/40 disabled:cursor-not-allowed disabled:opacity-40"
+    //       >
+    //         {audioUpdateRunning && (
+    //           <LoaderCircle className="h-3.5 w-3.5 animate-spin" />
+    //         )}
+    //         {audioUpdateRunning
+    //           ? "Đang cập nhật Audio MP4…"
+    //           : "⚡ Cập nhật Audio MP4"}
+    //       </button>
+    //     </div>
+    //     {audioUpdateErrors[targetJob.id] && (
+    //       <p className="text-[10px] leading-snug text-rose-300" role="alert">
+    //         {audioUpdateErrors[targetJob.id]}
+    //       </p>
+    //     )}
+    //   </Paper>
+    // );
   };
   const overlayAlignment = getOverlayAlignment(logoPosition);
   const subtitleOverlayAlignment = getOverlayAlignment(subtitlePosition);

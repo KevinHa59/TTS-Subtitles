@@ -22,12 +22,12 @@ const theme = createTheme({
       main: "#22c55e"
     },
     background: {
-      default: "#0a0a0a",
+      default: "#080808",
       paper: "#212121"
     }
   },
   shape: {
-    borderRadius: 8
+    borderRadius: 7
   },
   spacing: 8,
   typography: {

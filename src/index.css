@@ -184,7 +184,7 @@ body,
   padding: 0;
   overflow: hidden;
   user-select: none;
-  background-color: var(--bg-app);
+  /* background-color: var(--bg-app); */
 }
 
 /* Allow text selection in editing areas, inputs, logs, and text */

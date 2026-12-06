@@ -21,6 +21,16 @@ export interface StoryParagraph {
   error?: string;
 }
 
+export interface StoryTimelineCue {
+  id: string;
+  paragraphId: string;
+  characterId: string;
+  text: string;
+  audioUrl: string;
+  startTime: number;
+  endTime: number;
+}
+
 export interface StoryMasterAudio {
   url: string;
   downloadUrl: string;
@@ -48,6 +58,7 @@ export interface Story {
   rawContent?: string;
   characters: StoryCharacter[];
   paragraphs: StoryParagraph[];
+  timelineCues?: StoryTimelineCue[];
   gapMs: number;
   outputFormat: 'mp3' | 'wav';
   status: 'idle' | 'running' | 'completed' | 'failed';

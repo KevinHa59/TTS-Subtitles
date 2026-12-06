@@ -10,6 +10,7 @@ import {
   Box,
   Button,
   Checkbox,
+  ClickAwayListener,
   Chip,
   CircularProgress,
   Divider,
@@ -20,6 +21,7 @@ import {
   LinearProgress,
   MenuItem,
   Paper,
+  Popper,
   Select,
   Slider,
   Stack,
@@ -28,6 +30,7 @@ import {
 } from "@mui/material";
 import {
   CheckCircle2Icon,
+  ChevronDownIcon,
   DownloadIcon,
   FolderOpenIcon,
   ListPlusIcon,
@@ -61,6 +64,8 @@ export default function CreateDataset(props) {
   const [pendingVoiceSettings, setPendingVoiceSettings] = useState(null);
   const [sourceText, setSourceText] = useState("");
   const [segments, setSegments] = useState([]);
+  const [mergeWordRange, setMergeWordRange] = useState([1, 20]);
+  const [toolsAnchorEl, setToolsAnchorEl] = useState(null);
   const [datasets, setDatasets] = useState([]);
   const [datasetError, setDatasetError] = useState("");
   const [error, setError] = useState("");
@@ -288,6 +293,65 @@ export default function CreateDataset(props) {
     setSuccess(`Đã thêm ${newSegments.length} đoạn vào danh sách.`);
     // setSourceText("");
     sourceTextRef.current = "";
+  };
+
+  const handleMergeSegments = () => {
+    const [minWords, maxWords] = mergeWordRange;
+    let mergedGroups = 0;
+    const countWords = (text) =>
+      text.trim().split(/\s+/).filter(Boolean).length;
+
+    const result = [];
+    let group = [];
+    let groupWordCount = 0;
+    const flushGroup = () => {
+      if (
+        group.length > 1 &&
+        groupWordCount >= minWords &&
+        groupWordCount <= maxWords
+      ) {
+        result.push({
+          id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+          text: group.map((segment) => segment.text).join(" "),
+          hasAudio: false,
+        });
+        mergedGroups += 1;
+      } else {
+        result.push(...group);
+      }
+      group = [];
+      groupWordCount = 0;
+    };
+
+    segments.forEach((segment) => {
+      if (segment.hasAudio || segment.hasUnsavedAudio) {
+        flushGroup();
+        result.push(segment);
+        return;
+      }
+
+      const wordCount = countWords(segment.text);
+      if (wordCount > maxWords) {
+        flushGroup();
+        result.push(segment);
+        return;
+      }
+      if (group.length > 0 && groupWordCount + wordCount > maxWords) {
+        flushGroup();
+      }
+      group.push(segment);
+      groupWordCount += wordCount;
+    });
+    flushGroup();
+    setSegments(result);
+
+    setToolsAnchorEl(null);
+    setError("");
+    setSuccess(
+      mergedGroups
+        ? `Đã gộp ${mergedGroups} nhóm đoạn theo khoảng ${minWords}–${maxWords} từ.`
+        : "Không có nhóm câu mới nào phù hợp để gộp trong khoảng từ đã chọn.",
+    );
   };
 
   const handleLoadDataset = async (datasetId) => {
@@ -851,6 +915,85 @@ export default function CreateDataset(props) {
                     );
                   }}
                 </ButtonPopup>
+                <Button
+                  variant="outlined"
+                  size="small"
+                  endIcon={<ChevronDownIcon size={16} />}
+                  aria-haspopup="true"
+                  aria-expanded={Boolean(toolsAnchorEl)}
+                  onClick={(event) =>
+                    setToolsAnchorEl(
+                      toolsAnchorEl ? null : event.currentTarget,
+                    )
+                  }
+                  sx={{
+                    color: "#cbd5e1",
+                    borderColor: "rgba(148, 163, 184, 0.35)",
+                    textTransform: "none",
+                  }}
+                >
+                  Tools
+                </Button>
+                <Popper
+                  open={Boolean(toolsAnchorEl)}
+                  anchorEl={toolsAnchorEl}
+                  placement="bottom-start"
+                  disablePortal
+                  sx={{ zIndex: 1300 }}
+                >
+                  <ClickAwayListener onClickAway={() => setToolsAnchorEl(null)}>
+                    <Paper
+                      elevation={8}
+                      sx={{
+                        mt: 0.75,
+                        p: 1.5,
+                        width: 340,
+                        maxWidth: "90vw",
+                        bgcolor: "#111827",
+                        color: "#e2e8f0",
+                        border: "1px solid rgba(148, 163, 184, 0.25)",
+                      }}
+                    >
+                      <Stack spacing={1}>
+                        <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                          Gộp câu
+                        </Typography>
+                        <Stack
+                          direction="row"
+                          spacing={1.5}
+                          sx={{ alignItems: "center" }}
+                        >
+                          <Slider
+                            value={mergeWordRange}
+                            min={0}
+                            max={50}
+                            step={1}
+                            onChange={(_, value) => setMergeWordRange(value)}
+                            valueLabelDisplay="auto"
+                            getAriaLabel={() => "Khoảng số từ để gộp câu"}
+                            getAriaValueText={(value) => `${value} từ`}
+                            sx={{ color: "#818cf8", flex: 1, mx: 1 }}
+                          />
+                          <Typography
+                            variant="caption"
+                            sx={{ minWidth: 66, textAlign: "right", color: "#94a3b8" }}
+                          >
+                            {mergeWordRange[0]}–{mergeWordRange[1]} từ
+                          </Typography>
+                          <Button
+                            variant="contained"
+                            size="small"
+                            onClick={handleMergeSegments}
+                            disabled={isGenerating}
+                            sx={{ textTransform: "none", flexShrink: 0 }}
+                          >
+                            Gộp
+                          </Button>
+                        </Stack>
+                      </Stack>
+                    </Paper>
+                  </ClickAwayListener>
+                </Popper>
                 <Typography variant="subtitle1" sx={{ fontWeight: "bold" }}>
                   Danh sách đoạn
                 </Typography>

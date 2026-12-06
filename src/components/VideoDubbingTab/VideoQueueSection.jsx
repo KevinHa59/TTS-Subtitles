@@ -1,6 +1,7 @@
 import { FileText, Film } from "lucide-react";
 import AllVideosToolbar from "./AllVideosToolbar";
 import VideoQueuePreviewPanel from "./VideoQueuePreviewPanel";
+import { Paper } from "@mui/material";
 
 export default function VideoQueueSection({
   activeProject,
@@ -42,8 +43,16 @@ export default function VideoQueueSection({
   videoInputRef,
 }) {
   return (
-    <section
-      className="flex-1 min-h-0 flex flex-col overflow-hidden rounded-none border-0 bg-transparent"
+    <Paper
+      // className="flex-1 min-h-0 flex flex-col overflow-hidden rounded-none border-0 bg-transparent"
+      sx={{
+        display: "flex",
+        flexDirection: "column",
+        minHeight: 0,
+        p: 1,
+        height: "100%",
+        overflow: "hidden",
+      }}
       onDragOver={(event) => {
         event.preventDefault();
         event.dataTransfer.dropEffect = queueRunning ? "none" : "copy";
@@ -51,9 +60,16 @@ export default function VideoQueueSection({
       onDrop={handleQueueDrop}
     >
       {/* Compact Dropzones (2 sleek buttons side-by-side) */}
-      <div className="border-b border-slate-800 p-2.5 bg-slate-950/60 shrink-0">
+      <Paper
+        sx={(theme) => {
+          return {
+            background: theme.palette.background.default,
+            // m: 1,
+          };
+        }}
+      >
         <div
-          className="grid grid-cols-2 gap-2 p-1 border border-dashed border-slate-700/80 bg-slate-900/40 rounded-none"
+          className="grid grid-cols-2 p-1 border border-dashed border-slate-700/80 rounded-none"
           onDragEnter={(event) => {
             event.preventDefault();
             event.stopPropagation();
@@ -69,7 +85,7 @@ export default function VideoQueueSection({
             type="button"
             disabled={queueRunning}
             onClick={() => videoInputRef.current?.click()}
-            className="flex items-center justify-center gap-2 p-2 border border-slate-800 bg-slate-950/70 hover:bg-amber-500/10 hover:border-amber-500/50 transition-colors text-left rounded-none disabled:opacity-40 cursor-pointer"
+            className="flex items-center justify-center gap-2 p-2  hover:border-amber-500/50 transition-colors text-left rounded-none disabled:opacity-40 cursor-pointer"
             title="Click hoặc kéo thả tệp video (MP4, MKV, MOV...)"
           >
             <Film className="h-4 w-4 shrink-0 text-amber-400" />
@@ -86,7 +102,7 @@ export default function VideoQueueSection({
             type="button"
             disabled={queueRunning}
             onClick={() => openSrtBrowser()}
-            className="flex items-center justify-center gap-2 p-2 border border-slate-800 bg-slate-950/70 hover:bg-cyan-500/10 hover:border-cyan-500/50 transition-colors text-left rounded-none disabled:opacity-40 cursor-pointer"
+            className="flex items-center justify-center gap-2 p-2   transition-colors text-left rounded-none disabled:opacity-40 cursor-pointer"
             title="Click hoặc kéo thả tệp phụ đề SRT"
           >
             <FileText className="h-4 w-4 shrink-0 text-cyan-400" />
@@ -100,7 +116,7 @@ export default function VideoQueueSection({
             </div>
           </button>
         </div>
-      </div>
+      </Paper>
 
       {/* All Videos Batch Actions Toolbar (2 neat rows, zero hidden buttons) */}
       <AllVideosToolbar
@@ -164,7 +180,7 @@ export default function VideoQueueSection({
         className="hidden"
         aria-label="Chọn một hoặc nhiều phụ đề SRT"
       />
-      <div className="shrink-0 border-t border-slate-800 p-2 bg-slate-950/70">
+      <div className="shrink-0 border-t border-slate-800 p-2 ">
         <p className="text-[11px] text-slate-400 leading-tight">
           Ghép video và SRT theo thứ tự hàng. Hàng đợi chạy tự động.
           {videoFiles.length !== subtitleFiles.length && (
@@ -175,6 +191,6 @@ export default function VideoQueueSection({
           )}
         </p>
       </div>
-    </section>
+    </Paper>
   );
 }

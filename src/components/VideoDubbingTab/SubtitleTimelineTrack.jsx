@@ -12,6 +12,7 @@ import {
   useSubtitleTimelineCursorSelector,
 } from "./videoDubbingTimeStore";
 import SubtitleAudioTimelineTrack from "../video-dubbing/SubtitleAudioTimelineTrack";
+import { Stack } from "@mui/material";
 
 function TimelinePlayhead({ subtitleTimelineDuration, subtitleTimelineWidth }) {
   const cursor = useSubtitleTimelineCursor();
@@ -385,26 +386,43 @@ export default function SubtitleTimelineTrack(props) {
     showTtsMasterTimeline,
   ]);
 
-  const TTS_TRACK_HEIGHT = 30;
+  const TTS_TRACK_HEIGHT = 50;
   const selectedAudioClipCueId =
     subtitleAudioClips.find((c) => c.id === selectedSubtitleAudioClipId)
       ?.cueId ?? null;
 
   return (
-    <div
+    <Stack
       ref={subtitleTimelineScrollRef}
       data-video-dubbing-timeline
       tabIndex={0}
       aria-label="Timeline phụ đề và card nhân vật"
-      className="max-h-96 overflow-auto overscroll-contain rounded-lg border border-slate-800 bg-slate-900/50"
+      // className="max-h-96 overflow-auto overscroll-contain rounded-lg border border-slate-800 bg-slate-900/50"
+      sx={{
+        maxHeight: 384, // max-h-96 = 24rem
+        overflow: "auto",
+        overscrollBehavior: "contain",
+        borderRadius: 2, // rounded-lg = 8px
+        border: "1px solid",
+        borderColor: "#1e293b", // slate-800
+        backgroundColor: "rgba(15, 23, 42, 0.5)", // slate-900/50
+      }}
     >
-      <div
+      <Stack
         style={{
           width: `${subtitleTimelineWidth}px`,
         }}
       >
-        <div
-          className="relative h-7 cursor-crosshair border-b border-slate-700 bg-slate-950/80"
+        <Stack
+          // className="relative h-7 cursor-crosshair border-b border-slate-700 bg-slate-950/80"
+          sx={{
+            position: "relative",
+            height: 28, // h-7 = 1.75rem
+            cursor: "crosshair",
+            borderBottom: "1px solid",
+            borderColor: "#334155", // slate-700
+            backgroundColor: "rgba(2, 6, 23, 0.8)", // slate-950/80
+          }}
           onClick={(event) => {
             setSelectedSubtitleAudioClipId?.(null);
             setSelectedSubtitleCue(null);
@@ -428,12 +446,15 @@ export default function SubtitleTimelineTrack(props) {
               {formatTimelineRulerTime(tick, subtitleTimelineStep)}
             </span>
           ))}
-        </div>
-        <div
+        </Stack>
+        <Stack
           ref={subtitleTimelineTrackRef}
-          className="relative cursor-crosshair bg-slate-950/30"
-          style={{
-            height: `${Math.max(54, subtitleTimelineLaneEnds.length * 34 + (endSceneEnabled ? 34 : 0) + 10)}px`,
+          style={{}}
+          sx={{
+            position: "relative",
+            cursor: "crosshair",
+            backgroundColor: "rgba(2, 6, 23, 0.3)", // slate-950/30
+            height: `${Math.max(35, subtitleTimelineLaneEnds.length * 25 + (endSceneEnabled ? 25 : 0) + 10)}px`,
           }}
           onClick={(event) => {
             if (event.target !== event.currentTarget) return;
@@ -600,7 +621,7 @@ export default function SubtitleTimelineTrack(props) {
                     "move",
                   );
                 }}
-                className={`absolute z-10 flex h-7 select-none items-center overflow-hidden rounded-md border px-1 text-[9px] text-white shadow-sm ${previewSubtitleCues.length ? "cursor-grab active:cursor-grabbing" : "cursor-pointer"} ${selectedSubtitleCue === index ? "border-amber-200 bg-amber-500/80" : (selectedSubtitleCues ?? new Set()).has(index) ? "border-yellow-200 bg-yellow-500/70" : active ? "border-cyan-200 bg-cyan-500/80" : "border-cyan-500/50 bg-cyan-700/70 hover:bg-cyan-600/80"} ${selectedAudioClipCueId && cue.id === selectedAudioClipCueId ? "ring-2 ring-emerald-300" : ""}`}
+                className={`absolute z-10 flex h-7 select-none items-center overflow-hidden rounded-md border px-1 text-[9px] text-white shadow-sm ${previewSubtitleCues.length ? "cursor-grab active:cursor-grabbing" : "cursor-pointer"} ${selectedSubtitleCue === index ? "border-amber-200 bg-amber-500/30" : (selectedSubtitleCues ?? new Set()).has(index) ? "border-yellow-200 bg-yellow-500/70" : active ? "border-cyan-200 bg-cyan-500/40" : "border-cyan-500/50 bg-cyan-700/40 hover:bg-cyan-600/80"} ${selectedAudioClipCueId && cue.id === selectedAudioClipCueId ? "ring-2 ring-emerald-300" : ""}`}
                 style={{
                   left: `${left}px`,
                   top: `${5 + lane * 34}px`,
@@ -624,7 +645,7 @@ export default function SubtitleTimelineTrack(props) {
                     aria-label={`Chỉnh điểm bắt đầu câu ${index + 1}`}
                   />
                 )}
-                <span className="pointer-events-none truncate px-1">
+                <span className="pointer-events-none truncate px-1 text-white/50">
                   {index + 1}. {cue.text}
                 </span>
                 {previewSubtitleCues.length > 0 && (
@@ -672,7 +693,7 @@ export default function SubtitleTimelineTrack(props) {
               End Scene
             </div>
           )}
-        </div>
+        </Stack>
         {/* Subtitle Cue Audio Timeline Track (nằm dưới timeline phụ đề mặc định) */}
         <SubtitleAudioTimelineTrack />
         {/* Track Timeline TTS Master (nằm dưới timeline phụ đề mặc định) */}
@@ -963,7 +984,7 @@ export default function SubtitleTimelineTrack(props) {
             </div>
           </div>
         ))}
-      </div>
-    </div>
+      </Stack>
+    </Stack>
   );
 }

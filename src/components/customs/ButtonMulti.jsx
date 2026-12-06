@@ -48,6 +48,7 @@ function ButtonMulti({ label, startIcon, onClick, children, ...buttonProps }) {
 
         <Button
           size={buttonProps.size}
+          color={buttonProps.color}
           onClick={handleToggle}
           sx={{
             p: 0.5,

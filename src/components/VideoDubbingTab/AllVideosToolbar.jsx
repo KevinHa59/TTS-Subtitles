@@ -1,3 +1,4 @@
+import { Stack } from "@mui/material";
 import { Download, FileText, RefreshCw } from "lucide-react";
 
 export default function AllVideosToolbar({
@@ -19,7 +20,7 @@ export default function AllVideosToolbar({
   videoFiles,
 }) {
   return (
-    <div className="border-b border-slate-800 p-2.5 bg-slate-900/70 shrink-0 space-y-2">
+    <div className="border-b border-slate-800 p-2.5 shrink-0 space-y-2">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5">
           <span className="text-xs font-bold text-white uppercase tracking-wider">
@@ -29,11 +30,35 @@ export default function AllVideosToolbar({
             <span className="h-2 w-2 rounded-full bg-amber-400 animate-ping" />
           )}
         </div>
-        <span className="text-[10px] text-slate-400 font-mono">Hàng loạt</span>
+        <button
+          type="button"
+          onClick={() => void syncSettingsToAllVideos()}
+          disabled={
+            settingsSyncRunning ||
+            queueRunning ||
+            allVideosRunning ||
+            videoFiles.some((item) => item.uploading) ||
+            !videoFiles.some((item) => item.job?.status === "completed")
+          }
+          title="Lưu cài đặt preview vào tất cả job video trong danh sách, không bắt đầu xử lý"
+          className="px-1.5 py-1.5 rounded-none border border-cyan-400/30 bg-cyan-950/30 text-cyan-200 hover:bg-cyan-900/40 text-[11px] font-semibold flex items-center justify-center gap-1 disabled:opacity-40 cursor-pointer"
+        >
+          <RefreshCw
+            className={`h-3 w-3 ${settingsSyncRunning ? "animate-spin" : ""}`}
+          />
+          <span>{settingsSyncRunning ? "Đang lưu…" : "Đồng Bộ Cài Đặt"}</span>
+        </button>
       </div>
 
       <div className="space-y-1">
-        <div className="grid grid-cols-4 gap-1">
+        <Stack
+          direction={"row"}
+          sx={{
+            flex: 1,
+            alignItems: "center",
+            justifyContent: "space-between",
+          }}
+        >
           <button
             type="button"
             onClick={() => void runAllVideosAction("tts")}
@@ -41,7 +66,7 @@ export default function AllVideosToolbar({
             title="Tạo riêng TTS Master cho tất cả video"
             className="px-1.5 py-1.5 rounded-none border border-indigo-400/35 bg-indigo-950/20 text-indigo-100 hover:bg-indigo-950/50 text-[11px] font-semibold flex items-center justify-center gap-1 disabled:opacity-40 cursor-pointer"
           >
-            <span>TTS Tất Cả</span>
+            <span>TTS</span>
           </button>
           <button
             type="button"
@@ -89,11 +114,8 @@ export default function AllVideosToolbar({
             title="Chỉ export tất cả video"
             className="px-1.5 py-1.5 rounded-none border border-sky-400/35 bg-sky-950/20 text-sky-100 hover:bg-sky-950/50 text-[11px] font-semibold flex items-center justify-center gap-1 disabled:opacity-40 cursor-pointer"
           >
-            <span>Render All</span>
+            <span>Render</span>
           </button>
-        </div>
-
-        <div className="grid grid-cols-3 gap-1">
           <button
             type="button"
             onClick={downloadAllSrts}
@@ -101,8 +123,8 @@ export default function AllVideosToolbar({
             title="Tải phụ đề đã chỉnh sửa của tất cả video trong project"
             className="px-1.5 py-1.5 rounded-none border border-emerald-500/35 bg-emerald-950/20 text-emerald-200 hover:bg-emerald-950/50 text-[11px] font-semibold flex items-center justify-center gap-1 disabled:opacity-40 cursor-pointer"
           >
-            <FileText className="h-3 w-3" />
-            <span>Tải Tất Cả SRT</span>
+            <Download className="h-3 w-3" />
+            <span>SRT</span>
           </button>
           <button
             type="button"
@@ -118,27 +140,9 @@ export default function AllVideosToolbar({
             className="px-1.5 py-1.5 rounded-none border border-emerald-500/35 bg-emerald-950/20 text-emerald-200 hover:bg-emerald-950/50 text-[11px] font-semibold flex items-center justify-center gap-1 disabled:opacity-40 cursor-pointer"
           >
             <Download className="h-3 w-3" />
-            <span>Tải Zip Video</span>
+            <span>Zip Video</span>
           </button>
-          <button
-            type="button"
-            onClick={() => void syncSettingsToAllVideos()}
-            disabled={
-              settingsSyncRunning ||
-              queueRunning ||
-              allVideosRunning ||
-              videoFiles.some((item) => item.uploading) ||
-              !videoFiles.some((item) => item.job?.status === "completed")
-            }
-            title="Lưu cài đặt preview vào tất cả job video trong danh sách, không bắt đầu xử lý"
-            className="px-1.5 py-1.5 rounded-none border border-cyan-400/30 bg-cyan-950/30 text-cyan-200 hover:bg-cyan-900/40 text-[11px] font-semibold flex items-center justify-center gap-1 disabled:opacity-40 cursor-pointer"
-          >
-            <RefreshCw
-              className={`h-3 w-3 ${settingsSyncRunning ? "animate-spin" : ""}`}
-            />
-            <span>{settingsSyncRunning ? "Đang lưu…" : "Đồng Bộ Cài Đặt"}</span>
-          </button>
-        </div>
+        </Stack>
       </div>
 
       {settingsSyncMessage && (

@@ -15,9 +15,7 @@ import { useTheme } from "./context/ThemeContext";
 
 const ApiModal = lazy(() => import("./components/App/ApiModal"));
 const ThemeModal = lazy(() => import("./components/App/ThemeModal"));
-const AudioCleanupModal = lazy(
-  () => import("./components/AudioCleanupModal"),
-);
+const AudioCleanupModal = lazy(() => import("./components/AudioCleanupModal"));
 const SubtitleTranslationSetupModal = lazy(
   () => import("./components/SubtitleTranslationSetupModal"),
 );
@@ -59,6 +57,9 @@ const SubtitleEditorPage = lazy(
   () => import("./components/pages/SubtitleEditor/SubtitleEditorPage"),
 );
 const StoryPage = lazy(() => import("./components/pages/Story/StoryPage"));
+const StoryEditorPage = lazy(
+  () => import("./components/pages/Story/StoryEditorPage"),
+);
 const SubtitleSyncPage = lazy(
   () => import("./components/pages/SubtitleSync/SubtitleSyncPage"),
 );
@@ -81,7 +82,8 @@ function NewRouteLayout() {
     useState(true);
   const [soundOnlyWhenUnfocused, setSoundOnlyWhenUnfocused] = useState(true);
   const currentPath = location.pathname.replace(/\/+$/, "") || "/";
-  const activeTab = currentPath.slice(1);
+  const activeTab =
+    currentPath === "/story/v1" ? "story" : currentPath.slice(1);
   const { theme, setTheme, themes } = useTheme();
   const showSharedNavbar = currentPath !== "/subtitles";
 
@@ -104,10 +106,13 @@ function NewRouteLayout() {
 
   return (
     <Box
-      sx={{
-        height: "100dvh",
-        overflowX: "hidden",
-        overflowY: "auto",
+      sx={(theme) => {
+        return {
+          height: "100dvh",
+          overflowX: "hidden",
+          overflowY: "auto",
+          backgroundColor: theme.palette.background.default,
+        };
       }}
     >
       <Outlet
@@ -206,7 +211,7 @@ function AppRouter() {
                   </Suspense>
                 ) : id === "story" ? (
                   <Suspense fallback={null}>
-                    <StoryPage />
+                    <StoryEditorPage />
                   </Suspense>
                 ) : id === "voice-effects" ? (
                   <Suspense fallback={null}>
@@ -250,6 +255,14 @@ function AppRouter() {
               }
             />
           ))}
+          <Route
+            path="story/v1"
+            element={
+              <Suspense fallback={null}>
+                <StoryPage />
+              </Suspense>
+            }
+          />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

@@ -85,30 +85,6 @@ export default function TimelineWorkspace(props) {
   } = { ...context, ...props };
   return (
     <div className="space-y-3">
-      {/* <div
-        role="tablist"
-        aria-label="Timeline video dubbing"
-        className="flex gap-1 rounded-xl border border-slate-800 bg-slate-950/70 p-1"
-      >
-        <button
-          type="button"
-          role="tab"
-          aria-selected={timelineWorkspaceTab === "subtitle"}
-          onClick={() => setTimelineWorkspaceTab("subtitle")}
-          className={`flex-1 rounded-lg px-3 py-2 text-xs font-semibold ${timelineWorkspaceTab === "subtitle" ? "bg-cyan-400 text-slate-950" : "text-slate-300 hover:bg-slate-800"}`}
-        >
-          Timeline phụ đề
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={timelineWorkspaceTab === "audio"}
-          onClick={() => setTimelineWorkspaceTab("audio")}
-          className={`flex-1 rounded-lg px-3 py-2 text-xs font-semibold ${timelineWorkspaceTab === "audio" ? "bg-violet-400 text-slate-950" : "text-slate-300 hover:bg-slate-800"}`}
-        >
-          Timeline âm thanh
-        </button>
-      </div> */}
       {timelineWorkspaceTab === "subtitle" && <SubtitleTimelineSection />}
       {timelineWorkspaceTab === "audio" && job && (
         <VideoDubbingAudioTimeline

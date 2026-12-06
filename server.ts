@@ -35,6 +35,7 @@ import {
   normalizeVietnameseDollars,
   normalizeVietnameseUnits,
 } from "./src/utils/textNormalizer";
+import type { StoryTimelineCue } from "./src/types/story";
 import {
   startBgmGeneration,
   getBgmGenerationJob,
@@ -1485,6 +1486,7 @@ export interface StoryJob {
   title: string;
   rawContent?: string;
   paragraphs: StoryParagraph[];
+  timelineCues?: StoryTimelineCue[];
   characters: StoryCharacter[];
   gapMs: number;
   outputFormat: "mp3" | "wav";
@@ -1510,6 +1512,121 @@ export interface StoryJob {
 
 const storyJobs = new Map<string, StoryJob>();
 const storySseClients = new Map<string, Set<Response>>();
+const storyStopRequests = new Set<string>();
+
+function storyParagraphHasSavedAudio(
+  story: StoryJob,
+  paragraph: StoryParagraph,
+) {
+  const paragraphAudioPath = path.join(
+    STORIES_DIR,
+    story.id,
+    "paragraphs",
+    `para_${paragraph.index}.wav`,
+  );
+  return (
+    (Boolean(paragraph.audioUrl) ||
+      paragraph.status === "completed" ||
+      paragraph.status === "generating") &&
+    fs.existsSync(paragraphAudioPath)
+  );
+}
+
+function reconcileStoryParagraphAudio(story: StoryJob) {
+  let changed = false;
+  let completedCount = 0;
+  const total = story.paragraphs.length;
+  story.progress ??= { total, completed: 0, percent: 0 };
+
+  for (const paragraph of story.paragraphs) {
+    const paragraphAudioPath = path.join(
+      STORIES_DIR,
+      story.id,
+      "paragraphs",
+      `para_${paragraph.index}.wav`,
+    );
+    const hasAudioFile =
+      (Boolean(paragraph.audioUrl) ||
+        paragraph.status === "completed" ||
+        paragraph.status === "generating") &&
+      fs.existsSync(paragraphAudioPath);
+
+    if (hasAudioFile) {
+      completedCount += 1;
+      const stat = fs.statSync(paragraphAudioPath);
+      const audioUrl = `/api/stories/${story.id}/paragraph-audio/${paragraph.index}?t=${Math.trunc(stat.mtimeMs)}`;
+      const duration =
+        paragraph.duration && paragraph.duration > 0
+          ? paragraph.duration
+          : getAudioDuration(paragraphAudioPath);
+
+      if (paragraph.status !== "completed") {
+        paragraph.status = "completed";
+        changed = true;
+      }
+      if (paragraph.audioUrl !== audioUrl) {
+        paragraph.audioUrl = audioUrl;
+        changed = true;
+      }
+      if (duration > 0 && paragraph.duration !== Number(duration.toFixed(2))) {
+        paragraph.duration = Number(duration.toFixed(2));
+        changed = true;
+      }
+      if (paragraph.error) {
+        paragraph.error = undefined;
+        changed = true;
+      }
+    } else {
+      if (paragraph.status === "completed" || paragraph.status === "generating") {
+        paragraph.status = "pending";
+        changed = true;
+      }
+      if (paragraph.audioUrl) {
+        paragraph.audioUrl = undefined;
+        changed = true;
+      }
+      if (paragraph.duration !== undefined) {
+        paragraph.duration = undefined;
+        changed = true;
+      }
+    }
+  }
+
+  const hasMasterFile = ["master.mp3", "master.wav"].some((filename) =>
+    fs.existsSync(path.join(STORIES_DIR, story.id, filename)),
+  );
+  const nextStatus =
+    total > 0 && completedCount === total && hasMasterFile
+      ? "completed"
+      : "idle";
+  if (story.status !== nextStatus) {
+    story.status = nextStatus;
+    changed = true;
+  }
+
+  const nextProgress = {
+    total,
+    completed: completedCount,
+    percent: total ? Math.round((completedCount / total) * 100) : 0,
+    currentParagraphIndex: undefined,
+  };
+  if (
+    story.progress.total !== nextProgress.total ||
+    story.progress.completed !== nextProgress.completed ||
+    story.progress.percent !== nextProgress.percent ||
+    story.progress.currentParagraphIndex !== undefined
+  ) {
+    story.progress = nextProgress;
+    changed = true;
+  }
+
+  if (!hasMasterFile && story.masterAudio) {
+    story.masterAudio = undefined;
+    changed = true;
+  }
+
+  return changed;
+}
 
 function broadcastStoryEvent(jobId: string, eventName: string, data: any) {
   const clients = storySseClients.get(jobId);
@@ -1689,6 +1806,9 @@ function loadAllStoriesFromDisk() {
             if (story.status === "running") {
               story.status = "idle";
             }
+            if (reconcileStoryParagraphAudio(story)) {
+              saveStoryToDisk(story);
+            }
             storyJobs.set(story.id, story);
           }
         } catch (e) {
@@ -1821,7 +1941,10 @@ async function mergeStoryParagraphsToMaster(story: StoryJob): Promise<boolean> {
 
   const sampleRate = 22050;
   const pcmChunks: Buffer[] = [];
-  const defaultGapMs = Math.max(0, Math.min(30000, Number(story.gapMs) || 300));
+  const defaultGapMs = Math.max(
+    0,
+    Math.min(30000, Number(story.gapMs ?? 300)),
+  );
   const defaultGapSec = defaultGapMs / 1000;
 
   for (let i = 0; i < story.paragraphs.length; i++) {
@@ -1834,11 +1957,11 @@ async function mergeStoryParagraphsToMaster(story: StoryJob): Promise<boolean> {
           (para.pauseBefore as string).trim() !== "")) &&
       !isNaN(Number(para.pauseBefore));
 
-    const pauseSec = hasCustomPause
-      ? Math.max(0, Math.min(120, Number(para.pauseBefore)))
-      : i === 0
-        ? 0
-        : defaultGapSec;
+    const pauseSec = Math.max(
+      0,
+      (i === 0 ? 0 : defaultGapSec) +
+        (hasCustomPause ? Number(para.pauseBefore) : 0),
+    );
 
     if (pauseSec > 0) {
       const pauseSamples = Math.floor(pauseSec * sampleRate);
@@ -1932,31 +2055,116 @@ async function mergeStoryParagraphsToMaster(story: StoryJob): Promise<boolean> {
   return true;
 }
 
-async function runStoryProcessor(story: StoryJob, clean = false) {
+async function runStoryProcessor(
+  story: StoryJob,
+  clean = false,
+  selectedParagraphIds?: string[],
+) {
   if (story.status === "running") return;
+  storyStopRequests.delete(story.id);
+  const totalParagraphs = story.paragraphs.length;
+  const selectedIds = selectedParagraphIds
+    ? new Set(selectedParagraphIds)
+    : null;
+  const paragraphsToGenerate = selectedIds
+    ? story.paragraphs.filter((paragraph) => selectedIds.has(paragraph.id))
+    : story.paragraphs.filter(
+        (paragraph) => !storyParagraphHasSavedAudio(story, paragraph),
+      );
+  const progressTotal = selectedIds
+    ? paragraphsToGenerate.length
+    : totalParagraphs;
+  let completedCount = selectedIds
+    ? 0
+    : story.paragraphs.filter((paragraph) =>
+        storyParagraphHasSavedAudio(story, paragraph),
+      ).length;
+
+  const total = progressTotal;
+  if (!selectedIds && completedCount < totalParagraphs) {
+    story.masterAudio = undefined;
+  }
+
   story.status = "running";
   story.error = undefined;
   story.progress = {
-    total: story.paragraphs.length,
-    completed: 0,
-    percent: 0,
-    currentParagraphIndex: 1,
+    total,
+    completed: completedCount,
+    percent: total ? Math.round((completedCount / total) * 100) : 0,
+    currentParagraphIndex: paragraphsToGenerate[0]?.index,
   };
+  saveStoryToDisk(story);
   broadcastStoryEvent(story.id, "story_state", story);
   addStoryLog(
     story,
     "INFO",
-    `Bắt đầu tạo audio truyện: "${story.title}" (${story.paragraphs.length} đoạn)${clean ? " với F5-TTS Clean" : ""}...`,
+    `Bắt đầu tạo audio truyện: "${story.title}" (${paragraphsToGenerate.length} đoạn cần tạo)${clean ? " với F5-TTS Clean" : ""}...`,
   );
 
+  const pauseGeneration = () => {
+    storyStopRequests.delete(story.id);
+    story.status = "idle";
+    story.progress.completed = completedCount;
+    story.progress.percent = total
+      ? Math.round((completedCount / total) * 100)
+      : 0;
+    story.progress.currentParagraphIndex = undefined;
+    addStoryLog(
+      story,
+      "INFO",
+      `Đã tạm dừng tạo audio sau ${completedCount}/${total} đoạn.`,
+    );
+    saveStoryToDisk(story);
+    broadcastStoryEvent(story.id, "story_state", story);
+  };
+
   try {
-    for (let i = 0; i < story.paragraphs.length; i++) {
-      const para = story.paragraphs[i];
+    if (selectedIds) {
+      const storyDir = path.join(STORIES_DIR, story.id);
+      for (const filename of [
+        "master.wav",
+        "master.mp3",
+        "master_temp.wav",
+        "master_temp.mp3",
+      ]) {
+        const masterPath = path.join(storyDir, filename);
+        if (fs.existsSync(masterPath)) {
+          fs.rmSync(masterPath, { force: true });
+        }
+      }
+      story.masterAudio = undefined;
+      saveStoryToDisk(story);
+      broadcastStoryEvent(story.id, "story_state", story);
+    }
+
+    for (const para of paragraphsToGenerate) {
+      if (storyStopRequests.has(story.id)) {
+        pauseGeneration();
+        return;
+      }
+
+      if (selectedIds) {
+        const paragraphAudioPath = path.join(
+          STORIES_DIR,
+          story.id,
+          "paragraphs",
+          `para_${para.index}.wav`,
+        );
+        if (fs.existsSync(paragraphAudioPath)) {
+          fs.rmSync(paragraphAudioPath, { force: true });
+        }
+        para.audioUrl = undefined;
+        para.duration = undefined;
+        para.error = undefined;
+      }
+
       story.progress.currentParagraphIndex = para.index;
       para.status = "generating";
+      saveStoryToDisk(story);
       broadcastStoryEvent(story.id, "paragraph_start", {
         index: para.index,
         characterId: para.characterId,
+        text: para.text,
       });
 
       const char = story.characters.find((c) => c.id === para.characterId) ||
@@ -1975,26 +2183,63 @@ async function runStoryProcessor(story: StoryJob, clean = false) {
 
       await synthesizeSingleStoryParagraph(story, para, clean);
 
-      story.progress.completed = i + 1;
-      story.progress.percent = Math.round(
-        ((i + 1) / story.paragraphs.length) * 100,
-      );
+      completedCount += 1;
+      story.progress.completed = completedCount;
+      story.progress.percent = total
+        ? Math.round((completedCount / total) * 100)
+        : 0;
+      story.progress.currentParagraphIndex = undefined;
+      saveStoryToDisk(story);
 
       broadcastStoryEvent(story.id, "paragraph_completed", {
         index: para.index,
+        characterId: para.characterId,
+        text: para.text,
         duration: para.duration,
         audioUrl: para.audioUrl,
       });
       broadcastStoryEvent(story.id, "story_progress", story.progress);
     }
 
+    if (storyStopRequests.has(story.id)) {
+      pauseGeneration();
+      return;
+    }
+
+    const allParagraphsHaveAudio = story.paragraphs.every((paragraph) =>
+      storyParagraphHasSavedAudio(story, paragraph),
+    );
+    if (!allParagraphsHaveAudio) {
+      const completedParagraphs = story.paragraphs.filter((paragraph) =>
+        storyParagraphHasSavedAudio(story, paragraph),
+      ).length;
+      story.status = "idle";
+      story.masterAudio = undefined;
+      story.progress = {
+        total: totalParagraphs,
+        completed: completedParagraphs,
+        percent: totalParagraphs
+          ? Math.round((completedParagraphs / totalParagraphs) * 100)
+          : 0,
+      };
+      addStoryLog(
+        story,
+        "SUCCESS",
+        `Đã tạo xong ${paragraphsToGenerate.length} câu được yêu cầu. Chưa ghép Master Audio vì còn câu chưa có audio.`,
+      );
+      saveStoryToDisk(story);
+      broadcastStoryEvent(story.id, "story_state", story);
+      return;
+    }
+
     addStoryLog(
       story,
       "INFO",
-      `Đang ghép nối toàn bộ ${story.paragraphs.length} đoạn thành master audio với khoảng nghỉ ${story.gapMs || 300}ms...`,
+      `Đang ghép nối toàn bộ ${story.paragraphs.length} đoạn thành master audio với khoảng nghỉ ${story.gapMs ?? 300}ms...`,
     );
 
     await mergeStoryParagraphsToMaster(story);
+    storyStopRequests.delete(story.id);
 
     addStoryLog(
       story,
@@ -2002,9 +2247,16 @@ async function runStoryProcessor(story: StoryJob, clean = false) {
       `Đã tạo xong master audio thành công! Thời lượng: ${story.masterAudio?.duration || 0}s (${story.masterAudio?.sizeBytes ? (story.masterAudio.sizeBytes / (1024 * 1024)).toFixed(2) : 0} MB).`,
     );
   } catch (err: any) {
+    storyStopRequests.delete(story.id);
     console.error(`[Story] Lỗi tạo audio truyện ${story.id}:`, err);
     story.status = "failed";
     story.error = err.message || "Lỗi không xác định khi tạo audio truyện.";
+    story.paragraphs.forEach((paragraph) => {
+      if (paragraph.status === "generating") {
+        paragraph.status = "failed";
+        paragraph.error = story.error;
+      }
+    });
     addStoryLog(story, "ERROR", `Lỗi: ${story.error}`);
     try {
       const storyDir = path.join(STORIES_DIR, story.id);
@@ -2014,6 +2266,7 @@ async function runStoryProcessor(story: StoryJob, clean = false) {
       if (fs.existsSync(tempMp3)) fs.rmSync(tempMp3, { force: true });
     } catch {}
     saveStoryToDisk(story);
+    broadcastStoryEvent(story.id, "story_state", story);
     broadcastStoryEvent(story.id, "story_failed", { error: story.error });
   }
 }
@@ -3354,6 +3607,9 @@ app.get("/api/stories", (req: Request, res: Response) => {
 app.get("/api/stories/:storyId", (req: Request, res: Response) => {
   const story = storyJobs.get(req.params.storyId);
   if (!story) return res.status(404).json({ error: "Không tìm thấy truyện." });
+  if (story.status !== "running" && reconcileStoryParagraphAudio(story)) {
+    saveStoryToDisk(story);
+  }
   res.json(story);
 });
 
@@ -3365,6 +3621,7 @@ app.post("/api/stories", (req: Request, res: Response) => {
       title = "Truyện Mới",
       characters = [],
       paragraphs = [],
+      timelineCues,
       gapMs = 300,
       outputFormat = "mp3",
       rawContent = "",
@@ -3419,7 +3676,10 @@ app.post("/api/stories", (req: Request, res: Response) => {
         duration: p.duration,
         audioUrl: p.audioUrl,
       })),
-      gapMs: Number(gapMs) || 300,
+      timelineCues: Array.isArray(timelineCues)
+        ? timelineCues
+        : existing?.timelineCues,
+      gapMs: Number.isFinite(Number(gapMs)) ? Number(gapMs) : 300,
       outputFormat: outputFormat === "wav" ? "wav" : "mp3",
       status: existing?.status === "running" ? "running" : "idle",
       progress: existing?.progress || {
@@ -3445,8 +3705,15 @@ app.post("/api/stories", (req: Request, res: Response) => {
 app.put("/api/stories/:storyId", (req: Request, res: Response) => {
   const story = storyJobs.get(req.params.storyId);
   if (!story) return res.status(404).json({ error: "Không tìm thấy truyện." });
-  const { title, characters, paragraphs, gapMs, outputFormat, rawContent } =
-    req.body;
+  const {
+    title,
+    characters,
+    paragraphs,
+    timelineCues,
+    gapMs,
+    outputFormat,
+    rawContent,
+  } = req.body;
   if (title !== undefined) story.title = title;
   if (rawContent !== undefined) story.rawContent = rawContent;
   if (characters !== undefined) story.characters = characters;
@@ -3464,6 +3731,12 @@ app.put("/api/stories/:storyId", (req: Request, res: Response) => {
           ? Number(p.pauseBefore)
           : undefined,
     }));
+  }
+  if (timelineCues !== undefined) {
+    if (!Array.isArray(timelineCues)) {
+      return res.status(400).json({ error: "Dữ liệu timeline không hợp lệ." });
+    }
+    story.timelineCues = timelineCues;
   }
   if (gapMs !== undefined) story.gapMs = Number(gapMs);
   if (outputFormat !== undefined) story.outputFormat = outputFormat;
@@ -3500,22 +3773,116 @@ app.post("/api/stories/:storyId/generate", (req: Request, res: Response) => {
   if (story.status === "running") {
     return res.json({ message: "Tiến trình tạo audio truyện đang chạy." });
   }
-
-  const { clean = false } = req.body || {};
+  const { clean = false, paragraphIds } = req.body || {};
   if (typeof clean !== "boolean") {
     return res
       .status(400)
       .json({ error: "Trường clean phải có kiểu boolean." });
   }
-  if (clean && getF5TtsState().worker.status !== "running") {
+  let selectedParagraphIds: string[] | undefined;
+  if (paragraphIds !== undefined) {
+    if (
+      !Array.isArray(paragraphIds) ||
+      paragraphIds.length === 0 ||
+      paragraphIds.some((id: unknown) => typeof id !== "string") ||
+      new Set(paragraphIds).size !== paragraphIds.length ||
+      paragraphIds.some(
+        (id: string) => !story.paragraphs.some((paragraph) => paragraph.id === id),
+      )
+    ) {
+      return res.status(400).json({
+        error: "Danh sách câu được chọn không hợp lệ.",
+      });
+    }
+    selectedParagraphIds = paragraphIds;
+  }
+  const needsSynthesis = selectedParagraphIds
+    ? selectedParagraphIds.length > 0
+    : story.paragraphs.some(
+        (paragraph) => !storyParagraphHasSavedAudio(story, paragraph),
+      );
+  if (
+    clean &&
+    needsSynthesis &&
+    getF5TtsState().worker.status !== "running"
+  ) {
     return res.status(409).json({
       error:
         "F5 TTS worker chưa chạy. Hãy bật F5 TTS trong thanh điều hướng trước.",
     });
   }
 
-  runStoryProcessor(story, clean);
+  runStoryProcessor(story, clean, selectedParagraphIds);
   res.json({ message: "Đã bắt đầu tạo audio truyện.", storyId: story.id });
+});
+
+app.post(
+  "/api/stories/:storyId/generate/stop",
+  (req: Request, res: Response) => {
+    const story = storyJobs.get(req.params.storyId);
+    if (!story)
+      return res.status(404).json({ error: "Không tìm thấy truyện." });
+    if (story.status !== "running") {
+      return res
+        .status(409)
+        .json({ error: "Hiện không có tiến trình tạo audio đang chạy." });
+    }
+
+    storyStopRequests.add(story.id);
+    res.status(202).json({ success: true, status: "stopping" });
+  },
+);
+
+app.delete("/api/stories/:storyId/audio", (req: Request, res: Response) => {
+  const story = storyJobs.get(req.params.storyId);
+  if (!story) return res.status(404).json({ error: "Không tìm thấy truyện." });
+  if (story.status === "running") {
+    return res
+      .status(409)
+      .json({ error: "Không thể xóa audio khi tiến trình đang chạy." });
+  }
+
+  try {
+    const storyDir = path.join(STORIES_DIR, story.id);
+    const paragraphAudioDir = path.join(storyDir, "paragraphs");
+    if (fs.existsSync(paragraphAudioDir)) {
+      fs.rmSync(paragraphAudioDir, { recursive: true, force: true });
+    }
+    for (const filename of [
+      "master.wav",
+      "master.mp3",
+      "master_temp.wav",
+      "master_temp.mp3",
+    ]) {
+      const filePath = path.join(storyDir, filename);
+      if (fs.existsSync(filePath)) fs.rmSync(filePath, { force: true });
+    }
+
+    story.paragraphs = story.paragraphs.map((paragraph) => ({
+      ...paragraph,
+      audioUrl: undefined,
+      duration: undefined,
+      status: "pending",
+      error: undefined,
+    }));
+    story.masterAudio = undefined;
+    story.status = "idle";
+    story.error = undefined;
+    story.progress = {
+      total: story.paragraphs.length,
+      completed: 0,
+      percent: 0,
+    };
+    story.updatedAt = new Date().toISOString();
+    addStoryLog(story, "INFO", "Đã xóa toàn bộ audio của truyện.");
+    saveStoryToDisk(story);
+    broadcastStoryEvent(story.id, "story_state", story);
+    res.json({ success: true, story });
+  } catch (error: unknown) {
+    const message =
+      error instanceof Error ? error.message : "Không thể xóa audio.";
+    res.status(500).json({ error: message });
+  }
 });
 
 // Fast re-merge existing paragraphs without full re-TTS (1-2s instant merge)
@@ -3788,7 +4155,7 @@ app.get(
       return res.status(404).json({ error: "Không tìm thấy truyện." });
 
     const withCharacter = req.query.withCharacter === "1";
-    const defaultGapSec = (story.gapMs || 300) / 1000;
+    const defaultGapSec = (story.gapMs ?? 300) / 1000;
     let currentTime = 0;
 
     const pad = (n: number, z = 2) => String(n).padStart(z, "0");
@@ -3812,13 +4179,11 @@ app.get(
             (p.pauseBefore as string).trim() !== "")) &&
         !isNaN(Number(p.pauseBefore));
 
-      const pauseSec = hasCustomPause
-        ? Math.max(0, Number(p.pauseBefore))
-        : idx === 0
-          ? 0
-          : defaultGapSec;
+      const pauseSec =
+        (idx === 0 ? 0 : defaultGapSec) +
+        (hasCustomPause ? Number(p.pauseBefore) : 0);
 
-      currentTime += pauseSec;
+      currentTime = Math.max(0, currentTime + pauseSec);
 
       const duration =
         p.duration || Math.max(1.0, Number((p.text.length * 0.08).toFixed(2)));

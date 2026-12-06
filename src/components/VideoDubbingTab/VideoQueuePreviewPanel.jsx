@@ -1,6 +1,7 @@
 import { Download, FileText, Film, Info, Trash2 } from "lucide-react";
 import { ACCEPTED_VIDEO_EXTENSIONS } from "./constants";
 import { statusLabel } from "./helpers";
+import { ButtonGroup, Paper, Stack } from "@mui/material";
 
 export default function VideoQueuePreviewPanel({
   activeProject,
@@ -25,7 +26,21 @@ export default function VideoQueuePreviewPanel({
   videoInputRef,
 }) {
   return (
-    <div className="flex-1 min-h-0 w-full overflow-y-auto p-2 space-y-2.5 scrollbar-thin">
+    <Paper
+      sx={(theme) => {
+        return {
+          display: "flex",
+          flexDirection: "column",
+          flex: 1,
+          overflowY: "auto",
+          width: "100%",
+          padding: 1,
+          gap: 0.5,
+          background: theme.palette.background.default,
+        };
+      }}
+      // className="flex-1 min-h-0 w-full overflow-y-auto p-2 space-y-2.5 scrollbar-thin"
+    >
       {/* Project Saved Jobs */}
       {projectJobItems.map((item) => {
         const cues = item.job.overlaySettings?.subtitles || [];
@@ -130,15 +145,22 @@ export default function VideoQueuePreviewPanel({
         );
         const isCurrentJob = file?.job?.id && job?.id === file.job.id;
         return (
-          <div
+          <Paper
             key={`${file?.id || "no-video"}-${file?.name || ""}-${file?.size || 0}-${file?.lastModified || 0}-${subtitle?.id || "no-srt"}-${index}`}
             onClick={(event) => previewVideoRow(event, file?.job)}
             aria-current={isCurrentJob ? "true" : undefined}
-            className={`p-2.5 border transition-all rounded-none flex flex-col gap-2 ${
-              isCurrentJob
-                ? "bg-sky-950/40 border-sky-400/60 ring-1 ring-sky-400/30"
-                : "bg-slate-900/50 border-slate-800 hover:bg-slate-900/80 hover:border-slate-700"
-            }`}
+            sx={(theme) => ({
+              width: "100%",
+              p: 1,
+              background: isCurrentJob
+                ? theme.palette.background.paper
+                : theme.palette.background.default,
+            })}
+            // className={`p-2.5 border transition-all rounded-none flex flex-col gap-2 ${
+            //   isCurrentJob
+            //     ? "bg-sky-950/40 border-sky-400/60 ring-1 ring-sky-400/30"
+            //     : "bg-slate-900/50 border-slate-800 hover:bg-slate-900/80 hover:border-slate-700"
+            // }`}
           >
             {/* Top: Video selector / dropzone + filename + status + info/delete */}
             <div className="flex items-center justify-between gap-2 min-w-0">
@@ -188,11 +210,6 @@ export default function VideoQueuePreviewPanel({
               </div>
 
               <div className="flex items-center gap-1 shrink-0">
-                {isCurrentJob && (
-                  <span className="px-1.5 py-0.5 text-[10px] font-bold bg-sky-500/20 text-sky-300 border border-sky-500/30 rounded-none">
-                    Đang preview
-                  </span>
-                )}
                 {file?.uploading && (
                   <span className="text-[10px] text-amber-300 font-mono">
                     Đang lưu…
@@ -315,9 +332,9 @@ export default function VideoQueuePreviewPanel({
                 {renderVideoActions(file.job)}
               </div>
             )}
-          </div>
+          </Paper>
         );
       })}
-    </div>
+    </Paper>
   );
 }
