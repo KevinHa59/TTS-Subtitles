@@ -5,24 +5,21 @@ import {
   Button,
   Chip,
   CircularProgress,
+  Dialog,
   IconButton,
   InputAdornment,
+  Paper,
   Popover,
   Stack,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableRow,
   TextField,
   ToggleButton,
   ToggleButtonGroup,
   Tooltip,
   Typography,
 } from "@mui/material";
+import { blue, pink } from "@mui/material/colors";
+import { alpha } from "@mui/material/styles";
 import {
-  Check,
   Close,
   Pause,
   PlayArrow,
@@ -34,11 +31,15 @@ import {
 const VOICE_FILTERS = [
   { value: "all", label: "Tất cả" },
   { value: "recommended", label: "Khuyên dùng" },
-  { value: "female", label: "Nữ" },
-  { value: "male", label: "Nam" },
   { value: "vieneu", label: "VieNeu" },
   { value: "piper", label: "Piper" },
   { value: "supertonic", label: "Supertonic" },
+];
+
+const GENDER_FILTERS = [
+  { value: "all", label: "Tất cả" },
+  { value: "male", label: "Nam" },
+  { value: "female", label: "Nữ" },
 ];
 
 function isVieNeu(voice) {
@@ -53,6 +54,25 @@ function getVoiceType(voice) {
   if (isVieNeu(voice)) return "VieNeu";
   if (isSupertonic(voice)) return "Supertonic 3";
   return "Piper";
+}
+
+function matchesVoiceFilter(voice, filter) {
+  switch (filter) {
+    case "recommended":
+      return Boolean(voice.recommended);
+    case "female":
+      return voice.gender === "female";
+    case "male":
+      return voice.gender === "male";
+    case "vieneu":
+      return isVieNeu(voice);
+    case "piper":
+      return !isVieNeu(voice) && !isSupertonic(voice);
+    case "supertonic":
+      return isSupertonic(voice);
+    default:
+      return true;
+  }
 }
 
 function getErrorMessage(error) {
@@ -71,6 +91,7 @@ export default function VoicePicker({
   const [voicesLoaded, setVoicesLoaded] = useState(false);
   const [loadingVoices, setLoadingVoices] = useState(false);
   const [voiceFilter, setVoiceFilter] = useState("all");
+  const [genderFilter, setGenderFilter] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [sortOrder, setSortOrder] = useState("none");
   const [error, setError] = useState("");
@@ -82,9 +103,7 @@ export default function VoicePicker({
   const requestRef = useRef(null);
   const previewRequestRef = useRef(null);
   const selectedVoice =
-    selectedVoiceProp === undefined
-      ? internalSelectedVoice
-      : selectedVoiceProp;
+    selectedVoiceProp === undefined ? internalSelectedVoice : selectedVoiceProp;
   const open = Boolean(anchorEl);
 
   useEffect(
@@ -114,7 +133,10 @@ export default function VoicePicker({
       const response = await fetch("/api/voices", { signal: request.signal });
       const data = await response.json();
       if (!response.ok) {
-        throw new Error(data.error || `Không thể tải danh sách giọng (HTTP ${response.status}).`);
+        throw new Error(
+          data.error ||
+            `Không thể tải danh sách giọng (HTTP ${response.status}).`,
+        );
       }
       if (!Array.isArray(data.voices)) {
         throw new Error("Máy chủ trả về danh sách giọng không hợp lệ.");
@@ -205,7 +227,10 @@ export default function VoicePicker({
         });
         const data = await response.json();
         if (!response.ok) {
-          throw new Error(data.error || `Không thể tạo âm thanh mẫu (HTTP ${response.status}).`);
+          throw new Error(
+            data.error ||
+              `Không thể tạo âm thanh mẫu (HTTP ${response.status}).`,
+          );
         }
         if (typeof data.audioBase64 !== "string") {
           throw new Error("Máy chủ không trả về âm thanh mẫu hợp lệ.");
@@ -253,14 +278,8 @@ export default function VoicePicker({
   const filteredVoices = useMemo(() => {
     const query = searchQuery.trim().toLocaleLowerCase("vi");
     const filtered = voices.filter((voice) => {
-      if (voiceFilter === "recommended" && !voice.recommended) return false;
-      if (voiceFilter === "female" && voice.gender !== "female") return false;
-      if (voiceFilter === "male" && voice.gender !== "male") return false;
-      if (voiceFilter === "vieneu" && !isVieNeu(voice)) return false;
-      if (voiceFilter === "supertonic" && !isSupertonic(voice)) return false;
-      if (voiceFilter === "piper" && (isVieNeu(voice) || isSupertonic(voice))) {
-        return false;
-      }
+      if (!matchesVoiceFilter(voice, voiceFilter)) return false;
+      if (!matchesVoiceFilter(voice, genderFilter)) return false;
       if (!query) return true;
 
       return [
@@ -286,7 +305,18 @@ export default function VoicePicker({
       );
     }
     return filtered;
-  }, [searchQuery, sortOrder, voiceFilter, voices]);
+  }, [genderFilter, searchQuery, sortOrder, voiceFilter, voices]);
+
+  const groupedVoices = useMemo(
+    () =>
+      VOICE_FILTERS.map((filter) => ({
+        ...filter,
+        voices: filteredVoices.filter((voice) =>
+          matchesVoiceFilter(voice, filter.value),
+        ),
+      })).filter(({ voices: groupVoices }) => groupVoices.length > 0),
+    [filteredVoices],
+  );
 
   const filterCounts = useMemo(
     () => ({
@@ -314,31 +344,47 @@ export default function VoicePicker({
       >
         {buttonLabel || selectedVoice?.name || label}
       </Button>
-      <Popover
+      <Dialog
         open={open}
         anchorEl={anchorEl}
         onClose={closePopover}
         anchorOrigin={{ vertical: "bottom", horizontal: "left" }}
         transformOrigin={{ vertical: "top", horizontal: "left" }}
         sx={{
-          "& .MuiPopover-paper": {
-            width: 900,
-            maxWidth: "calc(100vw - 24px)",
-            maxHeight: "min(82dvh, 760px)",
-            overflow: "hidden",
+          // maxHeight: "min(82dvh, 760px)",
+
+          overflow: "hidden",
+        }}
+        slotProps={{
+          paper: {
+            sx: {
+              maxWidth: "calc(100vw - 24px)",
+            },
           },
         }}
       >
-        <Box
+        <Paper
           role="dialog"
           aria-label="Bảng chọn giọng đọc"
-          sx={{ display: "flex", flexDirection: "column", maxHeight: "min(82dvh, 760px)" }}
+          sx={{
+            width: {
+              xs: "calc(100vw - 24px)",
+              sm: "90vw",
+              md: "80vw",
+              lg: "70vw",
+            },
+            p: 1,
+
+            display: "flex",
+            flexDirection: "column",
+            maxHeight: "min(82dvh, 760px)",
+          }}
         >
           <Stack
             direction="row"
             spacing={2}
             sx={{
-              p: 2,
+              px: 2,
               borderBottom: 1,
               borderColor: "divider",
               alignItems: "center",
@@ -346,19 +392,17 @@ export default function VoicePicker({
             }}
           >
             <Box>
-              <Typography variant="h6">Bảng Chọn Giọng Đọc Tiếng Việt</Typography>
-              <Typography variant="body2" color="text.secondary">
-                Chọn giọng để nhận đối tượng giọng qua callback.
+              <Typography variant="h6">
+                Bảng Chọn Giọng Đọc Tiếng Việt
               </Typography>
             </Box>
-            <Stack
-              direction="row"
-              spacing={1}
-              sx={{ alignItems: "center" }}
-            >
+            <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
               <Chip size="small" label={`${voices.length} giọng`} />
               <Tooltip title="Đóng">
-                <IconButton aria-label="Đóng bảng chọn giọng" onClick={closePopover}>
+                <IconButton
+                  aria-label="Đóng bảng chọn giọng"
+                  onClick={closePopover}
+                >
                   <Close />
                 </IconButton>
               </Tooltip>
@@ -394,50 +438,84 @@ export default function VoicePicker({
                 },
               }}
             />
-            <ToggleButtonGroup
-              value={voiceFilter}
-              exclusive
-              size="small"
-              aria-label="Lọc giọng đọc"
-              onChange={(_event, value) => {
-                if (value) setVoiceFilter(value);
-              }}
-              sx={{ flexWrap: "wrap", gap: 0.5 }}
+            <Stack
+              direction={"row"}
+              sx={{ alignItems: "center", justifyContent: "space-between" }}
             >
-              {VOICE_FILTERS.map(({ value, label: filterLabel }) => (
-                <ToggleButton
-                  key={value}
-                  value={value}
-                  sx={{ px: 1.25, py: 0.5, border: "1px solid !important" }}
-                >
-                  {filterLabel} ({filterCounts[value]})
-                </ToggleButton>
-              ))}
-              <Tooltip title="Sắp xếp theo tên">
-                <IconButton
-                  aria-label={`Đổi thứ tự sắp xếp (${sortOrder})`}
-                  onClick={() =>
-                    setSortOrder((current) =>
-                      current === "none"
-                        ? "asc"
-                        : current === "asc"
-                          ? "desc"
-                          : "none",
-                    )
-                  }
+              <ToggleButtonGroup
+                value={voiceFilter}
+                exclusive
+                size="small"
+                aria-label="Lọc giọng đọc"
+                onChange={(_event, value) => {
+                  if (value) setVoiceFilter(value);
+                }}
+                sx={{ flexWrap: "wrap", gap: 0.5 }}
+              >
+                {VOICE_FILTERS.map(({ value, label: filterLabel }) => (
+                  <ToggleButton
+                    key={value}
+                    value={value}
+                    sx={{ px: 1.25, py: 0.5, border: "1px solid !important" }}
+                  >
+                    {filterLabel} ({filterCounts[value]})
+                  </ToggleButton>
+                ))}
+                <Tooltip title="Sắp xếp theo tên">
+                  <IconButton
+                    aria-label={`Đổi thứ tự sắp xếp (${sortOrder})`}
+                    onClick={() =>
+                      setSortOrder((current) =>
+                        current === "none"
+                          ? "asc"
+                          : current === "asc"
+                            ? "desc"
+                            : "none",
+                      )
+                    }
+                    size="small"
+                    color={sortOrder === "none" ? "default" : "primary"}
+                  >
+                    {sortOrder === "none" ? (
+                      <Sort fontSize="small" />
+                    ) : sortOrder === "asc" ? (
+                      <Typography variant="caption">A–Z</Typography>
+                    ) : (
+                      <Typography variant="caption">Z–A</Typography>
+                    )}
+                  </IconButton>
+                </Tooltip>
+              </ToggleButtonGroup>
+              <Stack
+                direction="row"
+                spacing={1}
+                sx={{ alignItems: "center", flexWrap: "wrap" }}
+              >
+                <Typography variant="caption" color="text.secondary">
+                  Giới tính
+                </Typography>
+                <ToggleButtonGroup
+                  value={genderFilter}
+                  exclusive
                   size="small"
-                  color={sortOrder === "none" ? "default" : "primary"}
+                  aria-label="Lọc theo giới tính"
+                  onChange={(_event, value) => {
+                    if (value) setGenderFilter(value);
+                  }}
+                  sx={{ flexWrap: "wrap", gap: 0.5 }}
                 >
-                  {sortOrder === "none" ? (
-                    <Sort fontSize="small" />
-                  ) : sortOrder === "asc" ? (
-                    <Typography variant="caption">A–Z</Typography>
-                  ) : (
-                    <Typography variant="caption">Z–A</Typography>
-                  )}
-                </IconButton>
-              </Tooltip>
-            </ToggleButtonGroup>
+                  {GENDER_FILTERS.map(({ value, label: filterLabel }) => (
+                    <ToggleButton
+                      key={value}
+                      value={value}
+                      sx={{ px: 1.25, py: 0.5, border: "1px solid !important" }}
+                    >
+                      {filterLabel}
+                    </ToggleButton>
+                  ))}
+                </ToggleButtonGroup>
+              </Stack>
+            </Stack>
           </Box>
 
           {error && (
@@ -462,144 +540,178 @@ export default function VoicePicker({
             </Alert>
           )}
 
-          <TableContainer sx={{ flex: 1, minHeight: 160, overflow: "auto" }}>
-            <Table stickyHeader size="small" aria-label="Danh sách giọng đọc">
-              <TableHead>
-                <TableRow>
-                  <TableCell>Tên giọng</TableCell>
-                  <TableCell>Giới tính</TableCell>
-                  <TableCell>Loại / Tag</TableCell>
-                  <TableCell align="center">Nghe thử</TableCell>
-                  <TableCell align="center">Chọn</TableCell>
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {loadingVoices && voices.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={5} align="center" sx={{ py: 5 }}>
-                      <CircularProgress size={24} />
-                      <Typography variant="body2" sx={{ mt: 1 }}>
-                        Đang tải danh sách giọng...
-                      </Typography>
-                    </TableCell>
-                  </TableRow>
-                ) : filteredVoices.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={5} align="center" sx={{ py: 4 }}>
-                      {voicesLoaded
-                        ? "Không tìm thấy giọng đọc phù hợp."
-                        : "Chưa có danh sách giọng."}
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  filteredVoices.map((voice) => {
-                    const isSelected = selectedVoice?.id === voice.id;
-                    const isPlaying = previewVoiceId === voice.id;
-                    const isLoadingPreview =
-                      previewLoadingVoiceId === voice.id;
-
-                    return (
-                      <TableRow
-                        key={voice.id}
-                        hover
-                        selected={isSelected}
-                        sx={{ "&:last-child td": { borderBottom: 0 } }}
+          <Paper
+            sx={(theme) => ({
+              flex: 1,
+              minHeight: 160,
+              overflow: "auto",
+              px: 2,
+              pb: 2,
+              background: theme.palette.background.default,
+            })}
+          >
+            {loadingVoices && voices.length === 0 ? (
+              <Stack
+                alignItems="center"
+                justifyContent="center"
+                spacing={1}
+                sx={{ minHeight: 160 }}
+              >
+                <CircularProgress size={24} />
+                <Typography variant="body2">
+                  Đang tải danh sách giọng...
+                </Typography>
+              </Stack>
+            ) : filteredVoices.length === 0 ? (
+              <Typography
+                variant="body2"
+                color="text.secondary"
+                align="center"
+                sx={{ py: 4 }}
+              >
+                {voicesLoaded
+                  ? "Không tìm thấy giọng đọc phù hợp."
+                  : "Chưa có danh sách giọng."}
+              </Typography>
+            ) : (
+              <Stack spacing={2}>
+                {groupedVoices.map(
+                  ({ value, label: groupLabel, voices: groupVoices }) => (
+                    <Box key={value} component="section">
+                      <Stack
+                        direction="row"
+                        spacing={1}
+                        sx={{ alignItems: "center", mb: 1 }}
                       >
-                        <TableCell>
-                          <Stack spacing={0.25}>
-                            <Stack
-                              direction="row"
-                              spacing={0.75}
-                              sx={{ alignItems: "center" }}
+                        <Typography variant="subtitle1" fontWeight={600}>
+                          {groupLabel}
+                        </Typography>
+                        <Chip size="small" label={groupVoices.length} />
+                      </Stack>
+                      <Box
+                        aria-label={`Nhóm giọng ${groupLabel}`}
+                        sx={{
+                          display: "grid",
+                          gridTemplateColumns:
+                            "repeat(auto-fill, minmax(min(100%, 170px), 1fr))",
+                          gap: 1.5,
+                        }}
+                      >
+                        {groupVoices.map((voice) => {
+                          const isSelected = selectedVoice?.id === voice.id;
+                          const isPlaying = previewVoiceId === voice.id;
+                          const isLoadingPreview =
+                            previewLoadingVoiceId === voice.id;
+
+                          return (
+                            <Box
+                              key={voice.id}
+                              role="button"
+                              tabIndex={0}
+                              aria-label={`Chọn giọng ${voice.name}`}
+                              aria-pressed={isSelected}
+                              onClick={() => handleSelectVoice(voice)}
+                              onKeyDown={(event) => {
+                                if (event.target !== event.currentTarget)
+                                  return;
+                                if (
+                                  event.key === "Enter" ||
+                                  event.key === " "
+                                ) {
+                                  event.preventDefault();
+                                  handleSelectVoice(voice);
+                                }
+                              }}
+                              sx={(theme) => ({
+                                display: "flex",
+                                flexDirection: "column",
+                                alignItems: "center",
+                                gap: 0.75,
+                                p: 1.5,
+                                cursor: "pointer",
+                                border: 1,
+                                borderColor: isSelected
+                                  ? "primary.main"
+                                  : "divider",
+                                borderRadius: 1,
+                                bgcolor:
+                                  voice.gender === "female"
+                                    ? alpha(pink[700], 0.2)
+                                    : voice.gender === "male"
+                                      ? alpha(blue[700], 0.2)
+                                      : theme.palette.background.paper,
+                                textAlign: "center",
+                                "&:hover": { borderColor: "primary.main" },
+                                "&:focus-visible": {
+                                  outline: "2px solid",
+                                  outlineColor: "primary.main",
+                                  outlineOffset: 2,
+                                },
+                              })}
                             >
-                              <Typography variant="body2" fontWeight={600}>
+                              <Tooltip
+                                title={isPlaying ? "Dừng nghe thử" : "Nghe thử"}
+                              >
+                                <span>
+                                  <IconButton
+                                    aria-label={
+                                      isPlaying
+                                        ? `Dừng nghe thử ${voice.name}`
+                                        : `Nghe thử ${voice.name}`
+                                    }
+                                    onClick={(event) => {
+                                      event.stopPropagation();
+                                      void handlePreviewVoice(voice);
+                                    }}
+                                    disabled={isLoadingPreview}
+                                    size="small"
+                                  >
+                                    {isLoadingPreview ? (
+                                      <CircularProgress size={18} />
+                                    ) : isPlaying ? (
+                                      <Pause />
+                                    ) : (
+                                      <PlayArrow />
+                                    )}
+                                  </IconButton>
+                                </span>
+                              </Tooltip>
+                              <Typography
+                                variant="body2"
+                                fontWeight={600}
+                                sx={{ overflowWrap: "anywhere" }}
+                              >
                                 {voice.name}
                               </Typography>
-                              {voice.recommended && (
-                                <Chip
-                                  size="small"
-                                  color="warning"
-                                  label="Khuyên dùng"
-                                  sx={{ height: 20 }}
-                                />
-                              )}
-                            </Stack>
-                            {voice.description && (
-                              <Typography variant="caption" color="text.secondary">
-                                {voice.description}
-                              </Typography>
-                            )}
-                          </Stack>
-                        </TableCell>
-                        <TableCell>
-                          {voice.gender === "female" ? "Nữ" : "Nam"}
-                        </TableCell>
-                        <TableCell>
-                          <Stack spacing={0.25}>
-                            <Typography variant="body2">
-                              {getVoiceType(voice)}
-                            </Typography>
-                            <Typography variant="caption" color="text.secondary">
-                              {voice.tag || "—"}
-                            </Typography>
-                          </Stack>
-                        </TableCell>
-                        <TableCell align="center">
-                          <Tooltip title={isPlaying ? "Dừng nghe thử" : "Nghe thử"}>
-                            <span>
-                              <IconButton
-                                aria-label={
-                                  isPlaying
-                                    ? `Dừng nghe thử ${voice.name}`
-                                    : `Nghe thử ${voice.name}`
-                                }
-                                onClick={() => void handlePreviewVoice(voice)}
-                                disabled={isLoadingPreview}
-                                size="small"
+                              <Typography
+                                variant="caption"
+                                color="text.secondary"
+                                sx={{
+                                  minHeight: "1.25em",
+                                  overflowWrap: "anywhere",
+                                  opacity: 0.6,
+                                }}
                               >
-                                {isLoadingPreview ? (
-                                  <CircularProgress size={18} />
-                                ) : isPlaying ? (
-                                  <Pause />
-                                ) : (
-                                  <PlayArrow />
-                                )}
-                              </IconButton>
-                            </span>
-                          </Tooltip>
-                        </TableCell>
-                        <TableCell align="center">
-                          {isSelected ? (
-                            <Chip
-                              size="small"
-                              icon={<Check />}
-                              color="success"
-                              label="Đang chọn"
-                            />
-                          ) : (
-                            <Button
-                              size="small"
-                              variant="contained"
-                              onClick={() => handleSelectVoice(voice)}
-                            >
-                              Chọn
-                            </Button>
-                          )}
-                        </TableCell>
-                      </TableRow>
-                    );
-                  })
+                                {getVoiceType(voice)}
+                                {voice.tag ? ` · ${voice.tag}` : ""}
+                              </Typography>
+                            </Box>
+                          );
+                        })}
+                      </Box>
+                    </Box>
+                  ),
                 )}
-              </TableBody>
-            </Table>
-          </TableContainer>
+              </Stack>
+            )}
+          </Paper>
 
           <Stack
             direction={{ xs: "column", sm: "row" }}
             spacing={1}
             sx={{
-              p: 1.5,
-              borderTop: 1,
+              px: 1.5,
+              // borderTop: 1,
               borderColor: "divider",
               alignItems: { xs: "stretch", sm: "center" },
               justifyContent: "space-between",
@@ -612,8 +724,8 @@ export default function VoicePicker({
             </Typography>
             <Button onClick={closePopover}>Đóng</Button>
           </Stack>
-        </Box>
-      </Popover>
+        </Paper>
+      </Dialog>
     </>
   );
 }

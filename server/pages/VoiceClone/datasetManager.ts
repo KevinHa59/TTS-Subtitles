@@ -30,6 +30,7 @@ export interface DatasetInfo {
   id: string;
   voiceName: string;
   ttsSettings?: DatasetTtsSettings;
+  sourceTextSegments?: string[];
   createdAt: string;
   originalAudioFilename: string;
   whisperModelUsed: string;
@@ -44,6 +45,12 @@ export interface DatasetTtsSettings {
   speakerId?: number;
   speed: number;
   clean: boolean;
+  voiceRecipe?: {
+    id: string;
+    name: string;
+    profileId: string;
+    profileName: string;
+  };
 }
 
 export interface DatasetChunkStatus {
@@ -130,7 +137,8 @@ export function listDatasets(): DatasetInfo[] {
     if (fs.existsSync(infoPath)) {
       try {
         const info = JSON.parse(fs.readFileSync(infoPath, "utf-8")) as DatasetInfo;
-        result.push(info);
+        const { sourceTextSegments: _sourceTextSegments, ...summary } = info;
+        result.push(summary);
       } catch (err) {
         console.error(`[Dataset] Error reading ${infoPath}:`, err);
       }
@@ -928,9 +936,22 @@ export function saveGeneratedTtsDataset(
   voiceName: string,
   sourceClips: GeneratedTtsDatasetClip[],
   ttsSettings?: DatasetTtsSettings,
+  sourceTextSegments?: string[],
 ): DatasetInfo {
   if (!Array.isArray(sourceClips) || sourceClips.length === 0) {
     throw new Error("Dataset cần có ít nhất một đoạn audio.");
+  }
+  if (
+    sourceTextSegments &&
+    (sourceTextSegments.length === 0 ||
+      sourceTextSegments.length > 5000 ||
+      sourceTextSegments.some(
+        (segment) => typeof segment !== "string" || !segment.trim(),
+      ) ||
+      sourceTextSegments.reduce((total, segment) => total + segment.length, 0) >
+        5_000_000)
+  ) {
+    throw new Error("Danh sách dataset text không hợp lệ.");
   }
 
   const datasetDir = fs.mkdtempSync(path.join(DATASETS_ROOT, "tts_"));
@@ -970,6 +991,7 @@ export function saveGeneratedTtsDataset(
       id: datasetId,
       voiceName: voiceName.trim() || "TTS",
       ...(ttsSettings ? { ttsSettings } : {}),
+      ...(sourceTextSegments ? { sourceTextSegments } : {}),
       createdAt: new Date().toISOString(),
       originalAudioFilename: "text_to_speech",
       whisperModelUsed: "generated_tts",
@@ -1002,6 +1024,7 @@ export function replaceDatasetWithGeneratedTts(
   voiceName: string,
   newClips: GeneratedTtsDatasetClip[],
   ttsSettings?: DatasetTtsSettings,
+  sourceTextSegments?: string[],
 ): DatasetInfo {
   const existingDataset = getDataset(datasetId);
   if (!existingDataset) {
@@ -1023,6 +1046,11 @@ export function replaceDatasetWithGeneratedTts(
     voiceName,
     clipsToSave,
     ttsSettings ?? existingDataset.ttsSettings,
+    sourceTextSegments ??
+      existingDataset.sourceTextSegments ??
+      existingDataset.clips.map((clip) => clip.text).concat(
+        newClips.map((clip) => clip.text),
+      ),
   );
 
   try {
@@ -1040,6 +1068,35 @@ export function replaceDatasetWithGeneratedTts(
   }
 
   return replacement;
+}
+
+export function updateDatasetSourceText(
+  datasetId: string,
+  sourceTextSegments: string[],
+): DatasetInfo {
+  if (!/^[a-zA-Z0-9_-]+$/.test(datasetId)) {
+    throw new Error("Mã dataset không hợp lệ.");
+  }
+  if (
+    !Array.isArray(sourceTextSegments) ||
+    sourceTextSegments.length === 0 ||
+    sourceTextSegments.some(
+      (segment) => typeof segment !== "string" || !segment.trim(),
+    )
+  ) {
+    throw new Error("Danh sách dataset text không hợp lệ.");
+  }
+
+  const datasetDir = path.join(DATASETS_ROOT, datasetId);
+  const infoPath = path.join(datasetDir, "info.json");
+  if (!fs.existsSync(infoPath)) {
+    throw new Error(`Dataset ${datasetId} không tồn tại.`);
+  }
+
+  const info = JSON.parse(fs.readFileSync(infoPath, "utf-8")) as DatasetInfo;
+  info.sourceTextSegments = sourceTextSegments;
+  fs.writeFileSync(infoPath, JSON.stringify(info, null, 2), "utf-8");
+  return info;
 }
 
 // Generate ZIP file of dataset for Google Colab upload

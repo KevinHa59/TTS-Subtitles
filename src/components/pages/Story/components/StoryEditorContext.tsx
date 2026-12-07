@@ -111,9 +111,13 @@ function getMergeableParagraphGroups(
 }
 
 function invalidateCompletedMaster(story: Story): Story {
-  return story.status === "completed"
-    ? { ...story, status: "idle", masterAudio: undefined }
-    : story;
+  return {
+    ...story,
+    ...(story.status === "completed"
+      ? { status: "idle" as const, masterAudio: undefined }
+      : {}),
+    timelineMasterAudio: undefined,
+  };
 }
 
 function reindexParagraphs(paragraphs: StoryParagraph[]) {
@@ -127,6 +131,8 @@ function reindexParagraphs(paragraphs: StoryParagraph[]) {
           status: "pending" as const,
           audioUrl: undefined,
           duration: undefined,
+          voiceEffectPresetId: undefined,
+          voiceEffectSettings: undefined,
         };
   });
 }
@@ -236,6 +242,7 @@ export function StoryEditorProvider({
         status: snapshot.status,
         progress: snapshot.progress,
         masterAudio: snapshot.masterAudio,
+        timelineMasterAudio: snapshot.timelineMasterAudio,
         error: snapshot.error,
         paragraphs: current.paragraphs.map((paragraph) => {
           const updated = snapshotParagraphs.get(paragraph.id);
@@ -313,6 +320,8 @@ export function StoryEditorProvider({
                       status: "generating",
                       audioUrl: undefined,
                       duration: undefined,
+                      voiceEffectPresetId: undefined,
+                      voiceEffectSettings: undefined,
                       error: undefined,
                     }
                   : paragraph,
@@ -578,6 +587,8 @@ export function StoryEditorProvider({
                   status: "pending" as const,
                   audioUrl: undefined,
                   duration: undefined,
+                  voiceEffectPresetId: undefined,
+                  voiceEffectSettings: undefined,
                 }
             : paragraph,
         ),
@@ -605,6 +616,8 @@ export function StoryEditorProvider({
         status: "pending",
         audioUrl: undefined,
         duration: undefined,
+        voiceEffectPresetId: undefined,
+        voiceEffectSettings: undefined,
       };
       paragraphs.splice(currentIndex, 1);
 
@@ -681,6 +694,8 @@ export function StoryEditorProvider({
           status: "pending",
           audioUrl: undefined,
           duration: undefined,
+          voiceEffectPresetId: undefined,
+          voiceEffectSettings: undefined,
         });
         rest.forEach((paragraph) => consumedIds.add(paragraph.id));
       });

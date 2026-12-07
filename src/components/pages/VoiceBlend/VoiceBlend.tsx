@@ -37,6 +37,7 @@ type Profile = {
 async function errorMessage(res: Response): Promise<string> {
   try {
     const j = await res.json();
+    if (typeof j.error === "string") return j.error;
     if (typeof j.detail === "string") return j.detail;
     if (Array.isArray(j.detail)) {
       // Lỗi xác thực của FastAPI: hiện cả tên trường bị thiếu/sai, ví dụ "profile_id: Field required"
@@ -309,6 +310,46 @@ export default function VoiceBlendPage({
       setInfo(`Đã lưu giọng tham chiếu "${r.name}".`);
     });
 
+  const saveDatasetRecipe = () =>
+    run("Đang lưu công thức...", async () => {
+      if (!activeVoice?.modelId || !profileId) {
+        throw new Error("Hãy chọn giọng nguồn và giọng reference trước.");
+      }
+      const defaultName = `${activeVoice.name} + ${nameOf(profileId)}`;
+      const entered = window.prompt("Tên công thức giọng:", defaultName);
+      if (entered === null) return;
+      const name = entered.trim();
+      if (!name) throw new Error("Tên công thức không được để trống.");
+
+      const response = await fetch(
+        "/api/voice-blend/recipes",
+        jsonInit("POST", {
+          name,
+          sourceVoice: {
+            id: activeVoice.id,
+            modelId: activeVoice.modelId,
+            name: activeVoice.name,
+            ...(typeof activeVoice.speakerId === "number"
+              ? { speakerId: activeVoice.speakerId }
+              : {}),
+          },
+          profileId,
+          profileName: nameOf(profileId),
+        }),
+      );
+      if (!response.ok) throw new Error(await errorMessage(response));
+      const result = (await response.json()) as {
+        success: boolean;
+        recipe: { name: string };
+      };
+      if (!result.success || !result.recipe?.name) {
+        throw new Error("Máy chủ không lưu được công thức giọng.");
+      }
+      setInfo(
+        `Đã lưu công thức "${result.recipe.name}". Có thể chọn công thức này trong trang Clone giọng để tạo dataset.`,
+      );
+    });
+
   const blendItems = () => [
     { profile_id: blendA, weight: weightA },
     { profile_id: blendB, weight: 100 - weightA },
@@ -405,6 +446,7 @@ export default function VoiceBlendPage({
           audioUrl={audioUrl}
           elapsed={elapsed}
           canSaveReference={Boolean(originalAudioBlob)}
+          canSaveRecipe={Boolean(activeVoice?.modelId && profileId)}
           onSelectVoice={(voice) => {
             setInternalSelectedVoice(voice);
             onSelectVoice?.(voice);
@@ -414,6 +456,7 @@ export default function VoiceBlendPage({
           onGenerate={generate}
           onGenerateOriginal={generateOriginal}
           onSaveAsReference={saveAsReference}
+          onSaveRecipe={saveDatasetRecipe}
         />
         <BlendVoices
           disabled={disabled}

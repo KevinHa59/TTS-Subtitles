@@ -27,6 +27,8 @@ import VoicePicker from "../../../VoicePicker";
  *   onGenerate?: () => void,
  *   onGenerateOriginal?: () => void,
  *   onSaveAsReference?: () => void,
+ *   canSaveRecipe?: boolean,
+ *   onSaveRecipe?: () => void,
  * }} props
  */
 export default function TTSVoice({
@@ -45,6 +47,8 @@ export default function TTSVoice({
   onGenerate,
   onGenerateOriginal,
   onSaveAsReference,
+  canSaveRecipe = false,
+  onSaveRecipe,
 }) {
   return (
     <Paper sx={{ display: "flex", flexDirection: "column", gap: 1, p: 2 }}>
@@ -147,6 +151,13 @@ export default function TTSVoice({
           disabled={disabled || !profileId}
         >
           Generate
+        </Button>
+        <Button
+          variant="outlined"
+          onClick={onSaveRecipe}
+          disabled={disabled || !canSaveRecipe}
+        >
+          Lưu công thức cho dataset
         </Button>
 
         <ButtonGroup variant="outlined" disabled={disabled}>

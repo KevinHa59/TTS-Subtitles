@@ -101,8 +101,7 @@ const EFFECT_GROUPS = [
   },
 ] as const;
 
-type EffectKey = (typeof EFFECT_GROUPS)[number]["controls"][number]["key"] | "pitch";
-type VoiceEffectSettings = Record<EffectKey, number>;
+export type VoiceEffectSettings = Record<string, number>;
 
 const CONTROL_DEFAULTS = Object.fromEntries(
   EFFECT_GROUPS.flatMap((group) =>
@@ -117,7 +116,7 @@ const INITIAL_SETTINGS = {
   high: 1,
 } as VoiceEffectSettings;
 
-interface VoiceEffectPreset {
+export interface VoiceEffectPreset {
   id: string;
   name: string;
   settings: VoiceEffectSettings;
@@ -161,7 +160,11 @@ const SAMPLE_TEXT =
   "Xin chào! Đây là bản xem trước hiệu ứng giọng đọc tiếng Việt. Bạn có thể điều chỉnh các hiệu ứng và nghe lại ngay tại đây.";
 
 function createSettings(overrides: Partial<VoiceEffectSettings> = {}): VoiceEffectSettings {
-  return { ...INITIAL_SETTINGS, ...overrides };
+  const settings = { ...INITIAL_SETTINGS };
+  for (const [key, value] of Object.entries(overrides)) {
+    if (typeof value === "number") settings[key] = value;
+  }
+  return settings;
 }
 
 const DEFAULT_PRESETS: VoiceEffectPreset[] = [
@@ -191,7 +194,7 @@ const DEFAULT_PRESETS: VoiceEffectPreset[] = [
   },
 ];
 
-function readPresets(): VoiceEffectPreset[] {
+export function readVoiceEffectPresets(): VoiceEffectPreset[] {
   try {
     const stored = localStorage.getItem(STORAGE_KEY);
     if (!stored) return DEFAULT_PRESETS;
@@ -341,8 +344,124 @@ function configureEffectGraph(graph: VoiceEffectGraph, settings: VoiceEffectSett
   if (!noiseActive && graph.noise.state === "started") graph.noise.stop();
 }
 
+function createVoiceEffectGraph(settings: VoiceEffectSettings) {
+  const eq = new Tone.EQ3(settings.low, settings.mid, settings.high);
+  const pitch = new Tone.PitchShift();
+  const bandPassFade = new Tone.CrossFade();
+  const lowPass = new Tone.Filter({ type: "lowpass", frequency: settings.lowPass, rolloff: -12 });
+  const highPass = new Tone.Filter({ type: "highpass", frequency: settings.highPass, rolloff: -12 });
+  const bandPass = new Tone.Filter({ type: "bandpass", frequency: 1400, Q: 1 });
+  const presence = new Tone.Filter({ type: "peaking", frequency: 3500, Q: 0.8, gain: settings.presence });
+  const air = new Tone.Filter({ type: "highshelf", frequency: 10000, gain: settings.air });
+  const formant = new Tone.Filter({ type: "peaking", frequency: 1200, Q: 1.2 });
+  const deEsser = new Tone.Filter({ type: "highshelf", frequency: 6500, gain: -12 * settings.deEsser });
+  const distortion = new Tone.Distortion();
+  const bitCrusher = new Tone.BitCrusher(16);
+  const frequencyShifter = new Tone.FrequencyShifter();
+  const chorus = new Tone.Chorus({ frequency: 1.5, delayTime: 3.5, depth: 0.6 });
+  const flanger = new Tone.Chorus({ frequency: 0.25, delayTime: 2, depth: 0.8 });
+  const phaser = new Tone.Phaser({ frequency: 0.5, octaves: 3, stages: 4, baseFrequency: 700 });
+  const tremolo = new Tone.Tremolo({ frequency: 4, depth: settings.tremolo });
+  const vibrato = new Tone.Vibrato({ frequency: 5, depth: settings.vibrato });
+  const autoPanner = new Tone.AutoPanner({ frequency: 0.25 });
+  const reverb = new Tone.Reverb({
+    decay: 0.5 + settings.room * 1.5 + settings.hall * 3 + settings.cathedral * 5,
+    preDelay: 0.005 + settings.earlyReflections * 0.08,
+  });
+  const delay = new Tone.FeedbackDelay({ delayTime: "8n", feedback: 0.25 });
+  const earlyDelay = new Tone.FeedbackDelay({ delayTime: 0.035, feedback: 0.05 });
+  const widener = new Tone.StereoWidener(0.5);
+  const panner = new Tone.Panner(settings.panning);
+  const gate = new Tone.Gate(-100, 0.1);
+  const compressor = new Tone.Compressor(-24, 3);
+  const limiter = new Tone.Limiter(-1);
+  const noise = new Tone.Noise("pink");
+  const noiseGain = new Tone.Gain(0);
+  const graph: VoiceEffectGraph = {
+    eq, pitch, bandPassFade, lowPass, highPass, bandPass, presence, air, formant, deEsser,
+    distortion, bitCrusher, chorus, flanger, phaser, tremolo, vibrato, autoPanner,
+    frequencyShifter, reverb, delay, earlyDelay, widener, panner, compressor, limiter,
+    gate, noise, noiseGain,
+  };
+  configureEffectGraph(graph, settings);
+  chorus.start();
+  flanger.start();
+  tremolo.start();
+  autoPanner.start();
+  return {
+    graph,
+    nodes: [
+      eq, pitch, bandPassFade, lowPass, highPass, bandPass, presence, air, formant, deEsser,
+      distortion, bitCrusher, frequencyShifter, chorus, flanger, phaser, tremolo, vibrato,
+      autoPanner, reverb, delay, earlyDelay, widener, panner, gate, compressor, limiter, noise,
+      noiseGain,
+    ] satisfies Tone.ToneAudioNode[],
+  };
+}
+
+function connectVoiceEffectGraph(graph: VoiceEffectGraph) {
+  graph.eq.connect(graph.lowPass);
+  graph.lowPass.connect(graph.highPass);
+  graph.highPass.connect(graph.presence);
+  graph.presence.connect(graph.air);
+  graph.air.connect(graph.formant);
+  graph.formant.connect(graph.deEsser);
+  graph.deEsser.connect(graph.bandPassFade.a);
+  graph.deEsser.connect(graph.bandPass);
+  graph.bandPass.connect(graph.bandPassFade.b);
+  graph.bandPassFade.connect(graph.pitch);
+  graph.pitch.connect(graph.frequencyShifter);
+  graph.frequencyShifter.connect(graph.distortion);
+  graph.distortion.connect(graph.bitCrusher);
+  graph.bitCrusher.connect(graph.chorus);
+  graph.chorus.connect(graph.flanger);
+  graph.flanger.connect(graph.phaser);
+  graph.phaser.connect(graph.tremolo);
+  graph.tremolo.connect(graph.vibrato);
+  graph.vibrato.connect(graph.autoPanner);
+  graph.autoPanner.connect(graph.reverb);
+  graph.reverb.connect(graph.delay);
+  graph.delay.connect(graph.earlyDelay);
+  graph.earlyDelay.connect(graph.widener);
+  graph.widener.connect(graph.panner);
+  graph.panner.connect(graph.gate);
+  graph.gate.connect(graph.compressor);
+  graph.compressor.connect(graph.limiter);
+  graph.limiter.toDestination();
+  graph.noise.connect(graph.noiseGain);
+  graph.noiseGain.toDestination();
+}
+
+export async function renderVoiceEffectAudio(
+  sourceBuffer: AudioBuffer,
+  settings: VoiceEffectSettings,
+): Promise<AudioBuffer> {
+  let peak = 0;
+  for (let channel = 0; channel < sourceBuffer.numberOfChannels; channel += 1) {
+    const samples = sourceBuffer.getChannelData(channel);
+    for (let index = 0; index < samples.length; index += 1) {
+      peak = Math.max(peak, Math.abs(samples[index]));
+    }
+  }
+  const normalizeGain = peak > 0
+    ? Math.min(12, Math.max(-12, -20 * Math.log10(peak)))
+    : 0;
+  const rendered = await Tone.Offline(async () => {
+    const { graph } = createVoiceEffectGraph(settings);
+    await graph.reverb.ready;
+    connectVoiceEffectGraph(graph);
+    const player = new Tone.Player(sourceBuffer).connect(graph.eq);
+    player.volume.value =
+      normalizeGain * settings.normalize + settings.autoGain * 3;
+    player.start(0);
+  }, sourceBuffer.duration, Math.max(2, sourceBuffer.numberOfChannels), sourceBuffer.sampleRate);
+  const audioBuffer = rendered.get();
+  if (!audioBuffer) throw new Error("Không tạo được audio đã áp dụng hiệu ứng.");
+  return audioBuffer;
+}
+
 export default function VoiceEffectsPage() {
-  const [presets, setPresets] = useState<VoiceEffectPreset[]>(readPresets);
+  const [presets, setPresets] = useState<VoiceEffectPreset[]>(readVoiceEffectPresets);
   const [selectedPresetId, setSelectedPresetId] = useState("clean");
   const [settings, setSettings] = useState<VoiceEffectSettings>(INITIAL_SETTINGS);
   const [presetName, setPresetName] = useState("");
@@ -473,88 +592,12 @@ export default function VoiceEffectsPage() {
     try {
       await Tone.start();
       stopPreview();
-      const eq = new Tone.EQ3(settings.low, settings.mid, settings.high);
-      const pitch = new Tone.PitchShift();
-      const bandPassFade = new Tone.CrossFade();
-      const lowPass = new Tone.Filter({ type: "lowpass", frequency: settings.lowPass, rolloff: -12 });
-      const highPass = new Tone.Filter({ type: "highpass", frequency: settings.highPass, rolloff: -12 });
-      const bandPass = new Tone.Filter({ type: "bandpass", frequency: 1400, Q: 1 });
-      const presence = new Tone.Filter({ type: "peaking", frequency: 3500, Q: 0.8, gain: settings.presence });
-      const air = new Tone.Filter({ type: "highshelf", frequency: 10000, gain: settings.air });
-      const formant = new Tone.Filter({ type: "peaking", frequency: 1200, Q: 1.2 });
-      const deEsser = new Tone.Filter({ type: "highshelf", frequency: 6500, gain: -12 * settings.deEsser });
-      const distortion = new Tone.Distortion();
-      const bitCrusher = new Tone.BitCrusher(16);
-      const frequencyShifter = new Tone.FrequencyShifter();
-      const chorus = new Tone.Chorus({ frequency: 1.5, delayTime: 3.5, depth: 0.6 });
-      const flanger = new Tone.Chorus({ frequency: 0.25, delayTime: 2, depth: 0.8 });
-      const phaser = new Tone.Phaser({ frequency: 0.5, octaves: 3, stages: 4, baseFrequency: 700 });
-      const tremolo = new Tone.Tremolo({ frequency: 4, depth: settings.tremolo });
-      const vibrato = new Tone.Vibrato({ frequency: 5, depth: settings.vibrato });
-      const autoPanner = new Tone.AutoPanner({ frequency: 0.25 });
-      const reverb = new Tone.Reverb({
-        decay: 0.5 + settings.room * 1.5 + settings.hall * 3 + settings.cathedral * 5,
-        preDelay: 0.005 + settings.earlyReflections * 0.08,
-      });
-      const delay = new Tone.FeedbackDelay({ delayTime: "8n", feedback: 0.25 });
-      const earlyDelay = new Tone.FeedbackDelay({ delayTime: 0.035, feedback: 0.05 });
-      const widener = new Tone.StereoWidener(0.5);
-      const panner = new Tone.Panner(settings.panning);
-      const gate = new Tone.Gate(-100, 0.1);
-      const compressor = new Tone.Compressor(-24, 3);
-      const limiter = new Tone.Limiter(-1);
-      const noise = new Tone.Noise("pink");
-      const noiseGain = new Tone.Gain(0);
-      const graph: VoiceEffectGraph = {
-        eq, pitch, bandPassFade, lowPass, highPass, bandPass, presence, air, formant, deEsser,
-        distortion, bitCrusher, chorus, flanger, phaser, tremolo, vibrato, autoPanner,
-        frequencyShifter, reverb, delay, earlyDelay, widener, panner, compressor, limiter,
-        gate, noise, noiseGain,
-      };
-      configureEffectGraph(graph, settings);
+      const { graph, nodes } = createVoiceEffectGraph(settings);
       graphRef.current = graph;
-      effectNodesRef.current = [
-        eq, pitch, bandPassFade, lowPass, highPass, bandPass, presence, air, formant, deEsser,
-        distortion, bitCrusher, frequencyShifter, chorus, flanger, phaser, tremolo, vibrato,
-        autoPanner, reverb, delay, earlyDelay, widener, panner, gate, compressor, limiter, noise,
-        noiseGain,
-      ];
-      chorus.start();
-      flanger.start();
-      tremolo.start();
-      autoPanner.start();
-      await reverb.ready;
-      eq.connect(lowPass);
-      lowPass.connect(highPass);
-      highPass.connect(presence);
-      presence.connect(air);
-      air.connect(formant);
-      formant.connect(deEsser);
-      deEsser.connect(bandPassFade.a);
-      deEsser.connect(bandPass);
-      bandPass.connect(bandPassFade.b);
-      bandPassFade.connect(pitch);
-      pitch.connect(frequencyShifter);
-      frequencyShifter.connect(distortion);
-      distortion.connect(bitCrusher);
-      bitCrusher.connect(chorus);
-      chorus.connect(flanger);
-      flanger.connect(phaser);
-      phaser.connect(tremolo);
-      tremolo.connect(vibrato);
-      vibrato.connect(autoPanner);
-      autoPanner.connect(reverb);
-      reverb.connect(delay);
-      delay.connect(earlyDelay);
-      earlyDelay.connect(widener);
-      widener.connect(panner);
-      panner.connect(gate);
-      gate.connect(compressor);
-      compressor.connect(limiter);
-      limiter.toDestination();
-      noise.connect(noiseGain);
-      noiseGain.toDestination();
-      const player = new Tone.Player().connect(eq);
+      effectNodesRef.current = nodes;
+      await graph.reverb.ready;
+      connectVoiceEffectGraph(graph);
+      const player = new Tone.Player().connect(graph.eq);
       if (settings.normalize > 0) {
         const audioResponse = await fetch(sourceUrl);
         if (!audioResponse.ok) throw new Error("Không thể đọc audio để chuẩn hóa.");

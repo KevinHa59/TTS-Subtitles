@@ -7,11 +7,15 @@ import { NAV_PAGES } from "./navbarPages";
 
 /**
  * Navbar dạng nút nổi (floating) góc trên bên phải, không chiếm diện tích layout.
- * Popup gồm: tiêu đề trang hiện tại → grid trang/công cụ → F5 worker → tiện ích.
+ * Popup gồm: tiêu đề trang hiện tại → grid trang/công cụ → worker/API → tiện ích.
  */
 const initialF5WorkerState = {
   status: "off",
   message: "F5 TTS worker đang tắt.",
+};
+const initialOpenVoiceState = {
+  status: "off",
+  message: "OpenVoice API đang tắt.",
 };
 
 export default function Navbar({
@@ -36,6 +40,10 @@ export default function Navbar({
   const [f5WorkerState, setF5WorkerState] = useState(initialF5WorkerState);
   const [f5WorkerError, setF5WorkerError] = useState("");
   const [f5WorkerBusy, setF5WorkerBusy] = useState(false);
+  const [openVoiceState, setOpenVoiceState] = useState(initialOpenVoiceState);
+  const [openVoiceError, setOpenVoiceError] = useState("");
+  const [openVoiceBusy, setOpenVoiceBusy] = useState(false);
+  const [batchServicesLocked, setBatchServicesLocked] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -45,7 +53,10 @@ export default function Navbar({
         if (!response.ok || !data.success) {
           throw new Error(data.error || "Không thể đọc trạng thái F5 TTS.");
         }
-        if (active) setF5WorkerState(data.state.worker);
+        if (active) {
+          setF5WorkerState(data.state.worker);
+          setBatchServicesLocked(Boolean(data.batchLocked));
+        }
       })
       .catch((error) => {
         if (active) setF5WorkerError(error.message);
@@ -56,29 +67,69 @@ export default function Navbar({
   }, []);
 
   useEffect(() => {
-    if (!["starting", "stopping"].includes(f5WorkerState.status)) return undefined;
     let active = true;
-    const timer = setInterval(() => {
-      fetch("/api/f5-tts/state")
-        .then(async (response) => {
-          const data = await response.json();
-          if (!response.ok || !data.success) {
-            throw new Error(data.error || "Không thể đọc trạng thái F5 TTS.");
-          }
-          if (active) {
-            setF5WorkerState(data.state.worker);
-            setF5WorkerError("");
-          }
-        })
-        .catch((error) => {
-          if (active) setF5WorkerError(error.message);
-        });
-    }, 1500);
+    fetch("/api/openvoice/state")
+      .then(async (response) => {
+        const data = await response.json();
+        if (!response.ok || !data.success) {
+          throw new Error(data.error || "Không thể đọc trạng thái OpenVoice.");
+        }
+        if (active) {
+          setOpenVoiceState(data.state);
+          setBatchServicesLocked(Boolean(data.batchLocked));
+        }
+      })
+      .catch((error) => {
+        if (active) setOpenVoiceError(error.message);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    let requestPending = false;
+    const refreshServiceStates = async () => {
+      if (requestPending) return;
+      requestPending = true;
+      try {
+        const [f5Response, openVoiceResponse] = await Promise.all([
+          fetch("/api/f5-tts/state"),
+          fetch("/api/openvoice/state"),
+        ]);
+        const [f5Data, openVoiceData] = await Promise.all([
+          f5Response.json(),
+          openVoiceResponse.json(),
+        ]);
+        if (!f5Response.ok || !f5Data.success) {
+          throw new Error(f5Data.error || "Không thể đọc trạng thái F5 TTS.");
+        }
+        if (!openVoiceResponse.ok || !openVoiceData.success) {
+          throw new Error(openVoiceData.error || "Không thể đọc trạng thái OpenVoice.");
+        }
+        if (active) {
+          setF5WorkerState(f5Data.state.worker);
+          setOpenVoiceState(openVoiceData.state);
+          setBatchServicesLocked(Boolean(f5Data.batchLocked || openVoiceData.batchLocked));
+          setF5WorkerError("");
+          setOpenVoiceError("");
+        }
+      } catch (error) {
+        if (active) {
+          setF5WorkerError(error.message);
+          setOpenVoiceError(error.message);
+        }
+      } finally {
+        requestPending = false;
+      }
+    };
+    const timer = setInterval(refreshServiceStates, 2500);
     return () => {
       active = false;
       clearInterval(timer);
     };
-  }, [f5WorkerState.status]);
+  }, []);
 
   const toggleF5Worker = async () => {
     if (f5WorkerBusy) return;
@@ -103,6 +154,29 @@ export default function Navbar({
     }
   };
 
+  const toggleOpenVoice = async () => {
+    if (openVoiceBusy) return;
+    setOpenVoiceBusy(true);
+    setOpenVoiceError("");
+    const enabled = ["off", "error"].includes(openVoiceState.status);
+    try {
+      const response = await fetch("/api/openvoice/worker", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled }),
+      });
+      const data = await response.json();
+      if (!response.ok || !data.success) {
+        throw new Error(data.error || "Không thể thay đổi trạng thái OpenVoice.");
+      }
+      setOpenVoiceState(data.state);
+    } catch (error) {
+      setOpenVoiceError(error.message);
+    } finally {
+      setOpenVoiceBusy(false);
+    }
+  };
+
   const f5WorkerEnabled = ["starting", "running"].includes(f5WorkerState.status);
   const f5WorkerLabel = {
     off: "Đang tắt",
@@ -118,6 +192,14 @@ export default function Navbar({
     stopping: "Đang dừng",
     error: "Có lỗi",
   }[f5WorkerState.status] || "Đang tắt";
+  const openVoiceEnabled = ["starting", "running"].includes(openVoiceState.status);
+  const openVoiceLabel = {
+    off: "Đang tắt",
+    starting: "Đang khởi chạy",
+    running: openVoiceState.managed === false ? "Chạy ngoài ứng dụng" : "Đang bật",
+    stopping: "Đang dừng",
+    error: "Có lỗi",
+  }[openVoiceState.status] || "Đang tắt";
   const run = (action) => () => {
     action();
     closeMenu();
@@ -185,10 +267,10 @@ export default function Navbar({
               role="switch"
               aria-checked={f5WorkerEnabled}
               aria-label="Bật hoặc tắt F5 TTS worker"
-              aria-busy={f5WorkerBusy || ["starting", "stopping"].includes(f5WorkerState.status)}
-              title={f5WorkerState.message}
+              aria-busy={batchServicesLocked || f5WorkerBusy || ["starting", "stopping"].includes(f5WorkerState.status)}
+              title={batchServicesLocked ? "Batch đang tự quản lý F5-TTS và OpenVoice." : f5WorkerState.message}
               onClick={toggleF5Worker}
-              disabled={f5WorkerBusy || f5WorkerState.status === "stopping"}
+              disabled={batchServicesLocked || f5WorkerBusy || f5WorkerState.status === "stopping"}
               className="flex w-full items-center gap-3 rounded-lg px-1 py-1 text-left transition-colors hover:bg-slate-800/70 disabled:cursor-wait"
             >
               <span
@@ -225,6 +307,53 @@ export default function Navbar({
             {(f5WorkerError || f5WorkerState.error) && (
               <p role="alert" className="mt-1 px-1 text-[10px] leading-4 text-rose-400">
                 {f5WorkerError || f5WorkerState.error}
+              </p>
+            )}
+            <button
+              type="button"
+              role="switch"
+              aria-checked={openVoiceEnabled}
+              aria-label="Bật hoặc tắt OpenVoice API"
+              aria-busy={batchServicesLocked || openVoiceBusy || ["starting", "stopping"].includes(openVoiceState.status)}
+              title={batchServicesLocked ? "Batch đang tự quản lý F5-TTS và OpenVoice." : openVoiceState.message}
+              onClick={toggleOpenVoice}
+              disabled={batchServicesLocked || openVoiceBusy || openVoiceState.status === "stopping"}
+              className="mt-2 flex w-full items-center gap-3 rounded-lg border-t border-slate-800 px-1 py-2 text-left transition-colors hover:bg-slate-800/70 disabled:cursor-wait"
+            >
+              <span
+                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
+                  openVoiceEnabled ? "bg-emerald-500/15 text-emerald-400" : "bg-slate-800 text-slate-400"
+                }`}
+              >
+                <span className={`h-2.5 w-2.5 rounded-full ${openVoiceEnabled ? "bg-emerald-400" : "bg-slate-500"}`} />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="flex items-center gap-2 text-xs font-semibold text-slate-200">
+                  OpenVoice
+                  <span className={`text-[10px] font-medium ${openVoiceState.status === "error" ? "text-rose-400" : openVoiceEnabled ? "text-emerald-400" : "text-slate-500"}`}>
+                    {openVoiceLabel}
+                  </span>
+                </span>
+                <span className="mt-0.5 block text-[10px] leading-4 text-slate-500">
+                  Bật API để dùng tính năng Voice Blend
+                </span>
+              </span>
+              <span
+                aria-hidden="true"
+                className={`relative h-5 w-9 shrink-0 rounded-full transition-colors ${
+                  openVoiceEnabled ? "bg-emerald-500" : "bg-slate-700"
+                }`}
+              >
+                <span
+                  className={`absolute top-0.5 h-4 w-4 rounded-full bg-white transition-transform ${
+                    openVoiceEnabled ? "translate-x-4" : "translate-x-0.5"
+                  }`}
+                />
+              </span>
+            </button>
+            {(openVoiceError || openVoiceState.error) && (
+              <p role="alert" className="mt-1 px-1 text-[10px] leading-4 text-rose-400">
+                {openVoiceError || openVoiceState.error}
               </p>
             )}
             <button

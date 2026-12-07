@@ -139,6 +139,10 @@ interface SubtitleRowProps {
 interface StorySubtitleListProps {
   canBuildTimeline: boolean;
   onBuildTimeline: () => void;
+  scrollToParagraphRequest: {
+    paragraphId: string;
+    requestId: number;
+  } | null;
 }
 
 function SubtitleRow({ paragraph, rowNumber }: SubtitleRowProps) {
@@ -373,6 +377,7 @@ function SubtitleRow({ paragraph, rowNumber }: SubtitleRowProps) {
 function StorySubtitleList({
   canBuildTimeline,
   onBuildTimeline,
+  scrollToParagraphRequest,
 }: StorySubtitleListProps) {
   const {
     activeProject,
@@ -428,6 +433,29 @@ function StorySubtitleList({
     activeProject?.paragraphs,
     activeProject?.characters,
   ]);
+
+  useEffect(() => {
+    if (!scrollToParagraphRequest) return;
+    if (view !== "list") {
+      setView("list");
+      return;
+    }
+
+    const list = listRef.current;
+    if (!list) return;
+    const row = Array.from(
+      list.querySelectorAll<HTMLElement>("[data-subtitle-paragraph-id]"),
+    ).find(
+      (item) =>
+        item.dataset.subtitleParagraphId ===
+        scrollToParagraphRequest.paragraphId,
+    );
+    if (!row) return;
+
+    const listTop = list.getBoundingClientRect().top;
+    const rowTop = row.getBoundingClientRect().top;
+    list.scrollTop += rowTop - listTop;
+  }, [scrollToParagraphRequest, view, activeProject?.paragraphs]);
 
   useEffect(() => {
     if (error) setToast({ message: error, type: "error" });
@@ -725,6 +753,8 @@ function StorySubtitleList({
       <Paper
         variant="outlined"
         sx={{
+          flex: 1,
+          height: "100%",
           minWidth: 0,
           minHeight: 0,
           display: "flex",

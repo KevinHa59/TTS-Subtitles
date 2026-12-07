@@ -33,6 +33,8 @@ export function createStoryTimelineCues(story: Story): StoryTimelineCue[] {
       audioUrl: paragraph.audioUrl || "",
       startTime,
       endTime,
+      voiceEffectPresetId: paragraph.voiceEffectPresetId,
+      voiceEffectSettings: paragraph.voiceEffectSettings,
     };
   });
 }

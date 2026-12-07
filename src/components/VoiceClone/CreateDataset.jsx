@@ -14,11 +14,18 @@ import {
   Chip,
   CircularProgress,
   Divider,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
   FormControl,
   FormControlLabel,
   IconButton,
   InputLabel,
   LinearProgress,
+  List,
+  ListItemButton,
+  ListItemText,
   MenuItem,
   Paper,
   Popper,
@@ -49,10 +56,46 @@ const panelSx = {
   //   color: "#e2e8f0",
 };
 const EMPTY_VOICES = [];
+const SEGMENT_STATUS_PRESENTATION = {
+  waiting: {
+    label: "Chờ",
+    color: "#94a3b8",
+    background: "rgba(148, 163, 184, 0.12)",
+  },
+  tts: {
+    label: "TTS",
+    color: "#93c5fd",
+    background: "rgba(59, 130, 246, 0.16)",
+  },
+  openvoice: {
+    label: "OpenVoice",
+    color: "#c4b5fd",
+    background: "rgba(139, 92, 246, 0.18)",
+  },
+  clean: {
+    label: "Clean",
+    color: "#fcd34d",
+    background: "rgba(245, 158, 11, 0.16)",
+  },
+  completed: {
+    label: "Xong",
+    color: "#86efac",
+    background: "rgba(34, 197, 94, 0.16)",
+  },
+  failed: {
+    label: "Lỗi",
+    color: "#fca5a5",
+    background: "rgba(239, 68, 68, 0.16)",
+  },
+};
+const BATCH_SIZE_MAX = 500;
 
 /**
  * @param {{
- *   voices?: Array<{id: string, modelId: string, name: string, speakerId?: number, hasLocalFile?: boolean}>,
+ *   voices?: Array<{
+ *     id: string, modelId: string, name: string, speakerId?: number,
+ *     hasLocalFile?: boolean, recipeId?: string, datasetVoiceName?: string
+ *   }>,
  *   selectedVoice?: {id?: string}
  * }} props
  */
@@ -61,11 +104,21 @@ export default function CreateDataset(props) {
   const [voiceId, setVoiceId] = useState(selectedVoice?.id || "");
   const [speed, setSpeed] = useState(1);
   const [clean, setClean] = useState(false);
+  const [batchMode, setBatchMode] = useState(false);
+  const [batchSize, setBatchSize] = useState(5);
   const [pendingVoiceSettings, setPendingVoiceSettings] = useState(null);
   const [sourceText, setSourceText] = useState("");
   const [segments, setSegments] = useState([]);
   const [mergeWordRange, setMergeWordRange] = useState([1, 20]);
   const [toolsAnchorEl, setToolsAnchorEl] = useState(null);
+  const [saveTextDialogOpen, setSaveTextDialogOpen] = useState(false);
+  const [loadTextDialogOpen, setLoadTextDialogOpen] = useState(false);
+  const [savedTextName, setSavedTextName] = useState("");
+  const [savedDatasetTexts, setSavedDatasetTexts] = useState([]);
+  const [datasetTextDialogError, setDatasetTextDialogError] = useState("");
+  const [isLoadingSavedTexts, setIsLoadingSavedTexts] = useState(false);
+  const [isSavingDatasetText, setIsSavingDatasetText] = useState(false);
+  const [isAppendingDatasetText, setIsAppendingDatasetText] = useState(false);
   const [datasets, setDatasets] = useState([]);
   const [datasetError, setDatasetError] = useState("");
   const [error, setError] = useState("");
@@ -78,6 +131,8 @@ export default function CreateDataset(props) {
   const [loadingDatasetId, setLoadingDatasetId] = useState("");
   const [deletingDatasetId, setDeletingDatasetId] = useState("");
   const [isRequestingStop, setIsRequestingStop] = useState(false);
+  const [isDeletingIncompleteSegments, setIsDeletingIncompleteSegments] =
+    useState(false);
   const generationRef = useRef({
     segmentIds: [],
     isExtension: false,
@@ -95,6 +150,7 @@ export default function CreateDataset(props) {
   const newSegmentCount = segments.filter(
     (segment) => !segment.hasAudio,
   ).length;
+  const incompleteSegmentCount = newSegmentCount;
 
   useEffect(() => {
     if (!availableVoices.some((voice) => voice.id === voiceId)) {
@@ -186,41 +242,45 @@ export default function CreateDataset(props) {
           data.job.completedClips,
           generation.segmentIds.length,
         );
-        const completedSegmentIndexes = new Map(
-          generation.segmentIds
-            .slice(0, completedCount)
-            .map((segmentId, index) => [segmentId, index]),
+        const generationSegmentIndexes = new Map(
+          generation.segmentIds.map((segmentId, index) => [segmentId, index]),
         );
-        if (completedSegmentIndexes.size > 0) {
-          setSegments((current) =>
-            current.map((segment) => {
-              const generatedIndex = completedSegmentIndexes.get(segment.id);
-              if (generatedIndex === undefined) return segment;
+        setSegments((current) =>
+          current.map((segment) => {
+            const generatedIndex = generationSegmentIndexes.get(segment.id);
+            if (generatedIndex === undefined) return segment;
 
-              if (data.job.status === "failed") {
-                return {
-                  ...segment,
-                  hasAudio: false,
-                  hasUnsavedAudio: false,
-                  audioUrl: undefined,
-                };
-              }
+            const segmentStatus =
+              data.job.segmentStatuses?.[generatedIndex] ??
+              (generatedIndex < completedCount ? "completed" : "waiting");
+            const updatedSegment = {
+              ...segment,
+              generationStatus: segmentStatus,
+            };
+            if (generatedIndex >= completedCount) return updatedSegment;
 
-              const clipNumber =
-                generation.clipNumberOffset + generatedIndex + 1;
-              const filename = `clip_${String(clipNumber).padStart(4, "0")}.wav`;
+            if (data.job.status === "failed") {
               return {
-                ...segment,
-                hasAudio: data.job.status === "completed",
-                hasUnsavedAudio: data.job.status === "processing",
-                audioUrl:
-                  data.job.status === "completed" && data.job.dataset
-                    ? `/api/dataset/${encodeURIComponent(data.job.dataset.id)}/audio/${encodeURIComponent(filename)}`
-                    : `/api/dataset/tts/${encodeURIComponent(jobId)}/audio/${generatedIndex}`,
+                ...updatedSegment,
+                hasAudio: false,
+                hasUnsavedAudio: false,
+                audioUrl: undefined,
               };
-            }),
-          );
-        }
+            }
+
+            const clipNumber = generation.clipNumberOffset + generatedIndex + 1;
+            const filename = `clip_${String(clipNumber).padStart(4, "0")}.wav`;
+            return {
+              ...updatedSegment,
+              hasAudio: data.job.status === "completed",
+              hasUnsavedAudio: data.job.status === "processing",
+              audioUrl:
+                data.job.status === "completed" && data.job.dataset
+                  ? `/api/dataset/${encodeURIComponent(data.job.dataset.id)}/audio/${encodeURIComponent(filename)}`
+                  : `/api/dataset/tts/${encodeURIComponent(jobId)}/audio/${generatedIndex}`,
+            };
+          }),
+        );
         if (data.job.status === "completed") {
           const wasExtension = generation.isExtension;
           generationRef.current = {
@@ -385,14 +445,28 @@ export default function CreateDataset(props) {
       } else {
         setPendingVoiceSettings(null);
       }
+      const sourceTextSegments = Array.isArray(loadedDataset.sourceTextSegments)
+        ? loadedDataset.sourceTextSegments
+        : [];
+      const segmentCount = Math.max(
+        loadedDataset.clips.length,
+        sourceTextSegments.length,
+      );
       setSegments(
-        loadedDataset.clips.map((clip, index) => ({
-          id: `loaded-${loadedDataset.id}-${index}`,
-          text: clip.text,
-          hasAudio: true,
-          clipName: clip.id,
-          audioUrl: `/api/dataset/${encodeURIComponent(loadedDataset.id)}/audio/${encodeURIComponent(clip.filename)}`,
-        })),
+        Array.from({ length: segmentCount }, (_, index) => {
+          const clip = loadedDataset.clips[index];
+          return {
+            id: `loaded-${loadedDataset.id}-${index}`,
+            text: sourceTextSegments[index] ?? clip?.text ?? "",
+            hasAudio: Boolean(clip),
+            clipName: clip?.id || `clip_${String(index + 1).padStart(4, "0")}`,
+            ...(clip
+              ? {
+                  audioUrl: `/api/dataset/${encodeURIComponent(loadedDataset.id)}/audio/${encodeURIComponent(clip.filename)}`,
+                }
+              : {}),
+          };
+        }),
       );
       setLoadedDatasetId(loadedDataset.id);
       setSourceText("");
@@ -403,12 +477,200 @@ export default function CreateDataset(props) {
         clipNumberOffset: 0,
       };
       setSuccess(
-        `Đã tải "${loadedDataset.voiceName}" gồm ${loadedDataset.clips.length} đoạn.`,
+        `Đã tải "${loadedDataset.voiceName}" gồm ${segmentCount} đoạn, ${loadedDataset.clips.length} đã có audio.`,
       );
     } catch (loadError) {
       setError(loadError.message || "Không thể tải dataset.");
     } finally {
       setLoadingDatasetId("");
+    }
+  };
+
+  const openSaveDatasetTextDialog = () => {
+    setToolsAnchorEl(null);
+    if (segments.length === 0) {
+      setError("Không có đoạn text nào để lưu.");
+      return;
+    }
+    setError("");
+    setSuccess("");
+    const loadedDataset = datasets.find(
+      (dataset) => dataset.id === loadedDatasetId,
+    );
+    setSavedTextName(
+      loadedDataset?.voiceName ? `${loadedDataset.voiceName} - Text` : "",
+    );
+    setDatasetTextDialogError("");
+    setSaveTextDialogOpen(true);
+  };
+
+  const handleSaveDatasetText = async () => {
+    const name = savedTextName.trim();
+    if (!name) {
+      setDatasetTextDialogError("Hãy nhập tên cho dataset text.");
+      return;
+    }
+    setIsSavingDatasetText(true);
+    setDatasetTextDialogError("");
+    try {
+      const response = await fetch("/api/dataset-texts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name,
+          segments: segments.map((segment) => segment.text),
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok || !data.success) {
+        throw new Error(data.error || "Không thể lưu dataset text.");
+      }
+      setSaveTextDialogOpen(false);
+      setSuccess(`Đã lưu dataset text "${data.text.name}".`);
+      setError("");
+      setSavedTextName("");
+    } catch (saveError) {
+      setDatasetTextDialogError(
+        saveError.message || "Không thể lưu dataset text.",
+      );
+    } finally {
+      setIsSavingDatasetText(false);
+    }
+  };
+
+  const openLoadDatasetTextDialog = async () => {
+    setToolsAnchorEl(null);
+    setLoadTextDialogOpen(true);
+    setIsLoadingSavedTexts(true);
+    setError("");
+    setSuccess("");
+    setDatasetTextDialogError("");
+    try {
+      const response = await fetch("/api/dataset-texts");
+      const data = await response.json();
+      if (!response.ok || !data.success || !Array.isArray(data.texts)) {
+        throw new Error(data.error || "Không thể tải dataset text đã lưu.");
+      }
+      setSavedDatasetTexts(data.texts);
+    } catch (loadError) {
+      setDatasetTextDialogError(
+        loadError.message || "Không thể tải dataset text đã lưu.",
+      );
+    } finally {
+      setIsLoadingSavedTexts(false);
+    }
+  };
+
+  const handleLoadDatasetText = async (savedText) => {
+    setDatasetTextDialogError("");
+    setError("");
+    setSuccess("");
+
+    if (loadedDatasetId) {
+      const combinedSegments = [
+        ...segments.map((segment) => segment.text),
+        ...savedText.segments,
+      ];
+      setIsAppendingDatasetText(true);
+      try {
+        const response = await fetch(
+          `/api/dataset/${encodeURIComponent(loadedDatasetId)}/source-text`,
+          {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ segments: combinedSegments }),
+          },
+        );
+        const data = await response.json();
+        if (!response.ok || !data.success) {
+          throw new Error(data.error || "Không thể mở rộng dataset text.");
+        }
+
+        const idPrefix = `saved-text-${Date.now()}`;
+        setSegments((current) => [
+          ...current,
+          ...savedText.segments.map((text, index) => ({
+            id: `${idPrefix}-${index}`,
+            text,
+            hasAudio: false,
+          })),
+        ]);
+        setJob(null);
+        setLoadTextDialogOpen(false);
+        setSuccess(
+          `Đã thêm ${savedText.segments.length} đoạn từ "${savedText.name}" vào dataset hiện tại.`,
+        );
+      } catch (loadError) {
+        setDatasetTextDialogError(
+          loadError.message || "Không thể mở rộng dataset text.",
+        );
+      } finally {
+        setIsAppendingDatasetText(false);
+      }
+      return;
+    }
+
+    setSegments(
+      savedText.segments.map((text, index) => ({
+        id: `saved-text-${Date.now()}-${index}`,
+        text,
+        hasAudio: false,
+      })),
+    );
+    setPendingVoiceSettings(null);
+    setSourceText("");
+    sourceTextRef.current = "";
+    setJob(null);
+    generationRef.current = {
+      segmentIds: [],
+      isExtension: false,
+      clipNumberOffset: 0,
+    };
+    setLoadTextDialogOpen(false);
+    setSuccess(`Đã tải dataset text "${savedText.name}".`);
+  };
+
+  const handleDeleteIncompleteSegments = async () => {
+    setToolsAnchorEl(null);
+    const remainingSegments = segments.filter((segment) => segment.hasAudio);
+    const deletedCount = segments.length - remainingSegments.length;
+    if (deletedCount === 0) {
+      setError("");
+      setSuccess("Không có câu chưa hoàn thành để xóa.");
+      return;
+    }
+    if (
+      !window.confirm(`Xóa ${deletedCount} câu chưa hoàn thành khỏi danh sách?`)
+    ) {
+      return;
+    }
+
+    setError("");
+    setSuccess("");
+    setIsDeletingIncompleteSegments(true);
+    try {
+      if (loadedDatasetId) {
+        const response = await fetch(
+          `/api/dataset/${encodeURIComponent(loadedDatasetId)}/source-text`,
+          {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              segments: remainingSegments.map((segment) => segment.text),
+            }),
+          },
+        );
+        const data = await response.json();
+        if (!response.ok || !data.success) {
+          throw new Error(data.error || "Không thể cập nhật dataset text.");
+        }
+      }
+      setSegments(remainingSegments);
+      setSuccess(`Đã xóa ${deletedCount} câu chưa hoàn thành.`);
+    } catch (deleteError) {
+      setError(deleteError.message || "Không thể xóa các câu chưa hoàn thành.");
+    } finally {
+      setIsDeletingIncompleteSegments(false);
     }
   };
 
@@ -434,7 +696,11 @@ export default function CreateDataset(props) {
       if (loadedDatasetId === dataset.id) {
         setLoadedDatasetId("");
         setSegments((current) =>
-          current.map((segment) => ({ ...segment, hasAudio: false })),
+          current.map((segment) => ({
+            ...segment,
+            hasAudio: false,
+            audioUrl: undefined,
+          })),
         );
       }
       setSuccess(`Đã xóa dataset "${dataset.voiceName || dataset.id}".`);
@@ -464,13 +730,33 @@ export default function CreateDataset(props) {
       );
       return;
     }
+    if (
+      batchMode &&
+      (!Number.isInteger(batchSize) ||
+        batchSize < 1 ||
+        batchSize > BATCH_SIZE_MAX)
+    ) {
+      setError(
+        `Số câu mỗi batch phải là số nguyên từ 1 đến ${BATCH_SIZE_MAX}.`,
+      );
+      return;
+    }
     generationRequestRef.current = true;
     setIsGenerating(true);
     setError("");
     setSuccess("");
     setJob(null);
+    const segmentIds = segmentsToGenerate.map((segment) => segment.id);
+    const generatedSegmentIds = new Set(segmentIds);
+    setSegments((current) =>
+      current.map((segment) =>
+        generatedSegmentIds.has(segment.id)
+          ? { ...segment, generationStatus: "waiting" }
+          : segment,
+      ),
+    );
     generationRef.current = {
-      segmentIds: segmentsToGenerate.map((segment) => segment.id),
+      segmentIds,
       isExtension,
       clipNumberOffset: isExtension
         ? segments.filter((segment) => segment.hasAudio).length
@@ -482,12 +768,19 @@ export default function CreateDataset(props) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           segments: segmentsToGenerate.map((segment) => segment.text),
+          sourceTextSegments: segments.map((segment) => segment.text),
           model: selectedVoiceOption.modelId,
           voiceId: selectedVoiceOption.id,
           speakerId: selectedVoiceOption.speakerId,
-          voiceName: selectedVoiceOption.name,
+          voiceName:
+            selectedVoiceOption.datasetVoiceName || selectedVoiceOption.name,
           speed,
           clean,
+          batchMode,
+          batchSize,
+          ...(selectedVoiceOption.recipeId
+            ? { recipeId: selectedVoiceOption.recipeId }
+            : {}),
           ...(isExtension ? { replaceDatasetId: loadedDatasetId } : {}),
         }),
       });
@@ -561,7 +854,7 @@ export default function CreateDataset(props) {
         spacing={2}
         sx={{ height: "calc(100vh - 100px)", overflow: "hidden" }}
       >
-        <Paper component={Stack} sx={{ p: 1, gap: 1, height: "230px" }}>
+        <Paper component={Stack} sx={{ p: 1, gap: 1, height: "300px" }}>
           <Typography variant="button" sx={{ fontWeight: "bold" }}>
             Cài đặt giọng đọc
           </Typography>
@@ -603,10 +896,7 @@ export default function CreateDataset(props) {
             )}
 
             <Box>
-              <Stack
-                direction="row"
-                sx={{ justifyContent: "space-between" }}
-              >
+              <Stack direction="row" sx={{ justifyContent: "space-between" }}>
                 <Typography variant="body2" color="#cbd5e1">
                   Tốc độ đọc:
                 </Typography>
@@ -630,6 +920,7 @@ export default function CreateDataset(props) {
                 control={
                   <Checkbox
                     checked={clean}
+                    disabled={isGenerating}
                     onChange={(event) => setClean(event.target.checked)}
                     sx={{
                       color: "#64748b",
@@ -648,8 +939,53 @@ export default function CreateDataset(props) {
                 display="block"
                 sx={{ color: "rgba(255,255,255,0.5)" }}
               >
-                Cần bật F5 TTS worker trong thanh điều hướng trước khi tạo.
+                {batchMode
+                  ? "Batch theo nhóm và tự tắt F5/OpenVoice sau mỗi pha."
+                  : "Cần bật F5 TTS worker trong thanh điều hướng trước khi tạo."}
               </Typography>
+              <Stack
+                direction={"row"}
+                sx={{ alignItems: "center", justifyContent: "space-between" }}
+              >
+                <FormControlLabel
+                  control={
+                    <Checkbox
+                      checked={batchMode}
+                      disabled={isGenerating}
+                      onChange={(event) => setBatchMode(event.target.checked)}
+                      sx={{
+                        color: "#64748b",
+                        "&.Mui-checked": { color: "#818cf8" },
+                      }}
+                    />
+                  }
+                  label={
+                    <Typography variant="body2">Batch (Auto GPU)</Typography>
+                  }
+                />
+                <TextField
+                  type="number"
+                  size="small"
+                  label="Câu/batch"
+                  value={batchSize}
+                  disabled={isGenerating || !batchMode}
+                  onChange={(event) => setBatchSize(Number(event.target.value))}
+                  inputProps={{ min: 1, max: BATCH_SIZE_MAX, step: 1 }}
+                  sx={{ maxWidth: 100 }}
+                />
+              </Stack>
+              {batchMode && (
+                <Stack direction="row" sx={{ alignItems: "center", gap: 1 }}>
+                  <Typography
+                    variant="caption"
+                    sx={{ color: "rgba(255,255,255,0.5)" }}
+                  >
+                    {selectedVoiceOption?.recipeId
+                      ? `1–${BATCH_SIZE_MAX} câu. Piper tạo câu kế tiếp trong khi OpenVoice chuyển câu hiện tại; F5 Clean chạy sau khi xong nhóm nếu được chọn.`
+                      : `1–${BATCH_SIZE_MAX} câu. Piper xử lý theo nhóm; F5 Clean chạy sau khi xong nhóm nếu được chọn.`}
+                  </Typography>
+                </Stack>
+              )}
             </Stack>
           </Stack>
         </Paper>
@@ -767,6 +1103,7 @@ export default function CreateDataset(props) {
                             onClick={() => handleDeleteDataset(dataset)}
                             disabled={
                               isGenerating ||
+                              isDeletingIncompleteSegments ||
                               Boolean(loadingDatasetId) ||
                               Boolean(deletingDatasetId)
                             }
@@ -824,6 +1161,17 @@ export default function CreateDataset(props) {
           height: "calc(100vh - 100px)",
         }}
       >
+        {!job && (error || success) && (
+          <Alert
+            severity={error ? "error" : "success"}
+            onClose={() => {
+              setError("");
+              setSuccess("");
+            }}
+          >
+            {error || success}
+          </Alert>
+        )}
         <Stack sx={{ gap: 2, height: "100%", overflow: "hidden" }}>
           <Paper
             sx={{
@@ -922,9 +1270,7 @@ export default function CreateDataset(props) {
                   aria-haspopup="true"
                   aria-expanded={Boolean(toolsAnchorEl)}
                   onClick={(event) =>
-                    setToolsAnchorEl(
-                      toolsAnchorEl ? null : event.currentTarget,
-                    )
+                    setToolsAnchorEl(toolsAnchorEl ? null : event.currentTarget)
                   }
                   sx={{
                     color: "#cbd5e1",
@@ -976,7 +1322,11 @@ export default function CreateDataset(props) {
                           />
                           <Typography
                             variant="caption"
-                            sx={{ minWidth: 66, textAlign: "right", color: "#94a3b8" }}
+                            sx={{
+                              minWidth: 66,
+                              textAlign: "right",
+                              color: "#94a3b8",
+                            }}
                           >
                             {mergeWordRange[0]}–{mergeWordRange[1]} từ
                           </Typography>
@@ -990,6 +1340,64 @@ export default function CreateDataset(props) {
                             Gộp
                           </Button>
                         </Stack>
+                        <Divider
+                          sx={{ borderColor: "rgba(148, 163, 184, 0.25)" }}
+                        />
+                        <Button
+                          fullWidth
+                          variant="outlined"
+                          startIcon={<ListPlusIcon size={16} />}
+                          onClick={openSaveDatasetTextDialog}
+                          disabled={
+                            isGenerating ||
+                            Boolean(loadingDatasetId) ||
+                            segments.length === 0
+                          }
+                          sx={{
+                            justifyContent: "flex-start",
+                            color: "#cbd5e1",
+                            borderColor: "rgba(148, 163, 184, 0.35)",
+                            textTransform: "none",
+                          }}
+                        >
+                          Save Dataset Text
+                        </Button>
+                        <Button
+                          fullWidth
+                          variant="outlined"
+                          startIcon={<FolderOpenIcon size={16} />}
+                          onClick={() => void openLoadDatasetTextDialog()}
+                          disabled={isGenerating || Boolean(loadingDatasetId)}
+                          sx={{
+                            justifyContent: "flex-start",
+                            color: "#cbd5e1",
+                            borderColor: "rgba(148, 163, 184, 0.35)",
+                            textTransform: "none",
+                          }}
+                        >
+                          {loadedDatasetId
+                            ? "Expand Dataset Text"
+                            : "Load Dataset Text"}
+                        </Button>
+                        <Button
+                          fullWidth
+                          variant="outlined"
+                          startIcon={<Trash2Icon size={16} />}
+                          onClick={() => void handleDeleteIncompleteSegments()}
+                          disabled={
+                            isGenerating ||
+                            Boolean(loadingDatasetId) ||
+                            incompleteSegmentCount === 0
+                          }
+                          sx={{
+                            justifyContent: "flex-start",
+                            color: "#fca5a5",
+                            borderColor: "rgba(248, 113, 113, 0.4)",
+                            textTransform: "none",
+                          }}
+                        >
+                          Xóa câu chưa hoàn thành ({incompleteSegmentCount})
+                        </Button>
                       </Stack>
                     </Paper>
                   </ClickAwayListener>
@@ -1031,23 +1439,28 @@ export default function CreateDataset(props) {
                   background: theme.palette.background.default,
                 })}
               >
-                {segments.map((segment, index) => (
-                  <Stack
-                    key={segment.id}
-                    sx={{
-                      ...panelSx,
-                      px: 1,
-                      bgcolor: segment.hasAudio
-                        ? "rgba(34, 197, 94, 0.08)"
-                        : segment.hasUnsavedAudio
-                          ? "rgba(251, 191, 36, 0.12)"
-                          : "rgba(148, 163, 184, 0.06)",
-                    }}
-                  >
+                {segments.map((segment, index) => {
+                  const status =
+                    segment.generationStatus ||
+                    (segment.hasAudio ? "completed" : "waiting");
+                  const presentation =
+                    SEGMENT_STATUS_PRESENTATION[status] ||
+                    SEGMENT_STATUS_PRESENTATION.waiting;
+                  return (
                     <Stack
+                      key={segment.id}
                       direction="row"
                       spacing={1.5}
-                      sx={{ alignItems: "center" }}
+                      sx={{
+                        ...panelSx,
+                        px: 1,
+                        alignItems: "center",
+                        bgcolor: segment.hasAudio
+                          ? "rgba(34, 197, 94, 0.08)"
+                          : segment.hasUnsavedAudio
+                            ? "rgba(251, 191, 36, 0.12)"
+                            : "rgba(148, 163, 184, 0.06)",
+                      }}
                     >
                       <CheckCircle2Icon
                         size={18}
@@ -1072,6 +1485,18 @@ export default function CreateDataset(props) {
                               ? "#fbbf24"
                               : "#64748b",
                           flexShrink: 0,
+                        }}
+                      />
+                      <Chip
+                        size="small"
+                        label={presentation.label}
+                        title={`Trạng thái: ${presentation.label}`}
+                        sx={{
+                          height: 22,
+                          minWidth: 68,
+                          color: presentation.color,
+                          bgcolor: presentation.background,
+                          "& .MuiChip-label": { px: 0.75 },
                         }}
                       />
                       <Chip
@@ -1111,8 +1536,8 @@ export default function CreateDataset(props) {
                         {segment.text}
                       </Typography>
                     </Stack>
-                  </Stack>
-                ))}
+                  );
+                })}
               </Paper>
             )}
 
@@ -1171,11 +1596,11 @@ export default function CreateDataset(props) {
                     }
                     disabled={
                       isGenerating ||
+                      Boolean(loadingDatasetId) ||
                       segments.length === 0 ||
                       (Boolean(loadedDatasetId) && newSegmentCount === 0) ||
                       !selectedVoiceOption?.hasLocalFile
                     }
-                    // sx={{ bgcolor: "#4f46e5", textTransform: "none" }}
                   >
                     {isGenerating
                       ? "Đang tạo Dataset..."
@@ -1227,6 +1652,101 @@ export default function CreateDataset(props) {
           </Paper>
         </Stack>
       </Stack>
+      <Dialog
+        open={saveTextDialogOpen}
+        onClose={() => {
+          if (!isSavingDatasetText) setSaveTextDialogOpen(false);
+        }}
+        fullWidth
+        maxWidth="xs"
+      >
+        <DialogTitle>Save Dataset Text</DialogTitle>
+        <DialogContent>
+          <Stack spacing={1.5} sx={{ pt: 1 }}>
+            <Typography variant="body2" color="text.secondary">
+              Lưu {segments.length} đoạn text hiện tại để tái sử dụng, không bao
+              gồm audio.
+            </Typography>
+            <TextField
+              autoFocus
+              fullWidth
+              size="small"
+              label="Tên dataset text"
+              value={savedTextName}
+              onChange={(event) => setSavedTextName(event.target.value)}
+              inputProps={{ maxLength: 100 }}
+            />
+            {datasetTextDialogError && (
+              <Alert severity="error">{datasetTextDialogError}</Alert>
+            )}
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button
+            onClick={() => setSaveTextDialogOpen(false)}
+            disabled={isSavingDatasetText}
+          >
+            Hủy
+          </Button>
+          <Button
+            variant="contained"
+            onClick={() => void handleSaveDatasetText()}
+            disabled={isSavingDatasetText}
+          >
+            {isSavingDatasetText ? "Đang lưu..." : "Lưu"}
+          </Button>
+        </DialogActions>
+      </Dialog>
+      <Dialog
+        open={loadTextDialogOpen}
+        onClose={() => setLoadTextDialogOpen(false)}
+        fullWidth
+        maxWidth="sm"
+      >
+        <DialogTitle>
+          {loadedDatasetId ? "Expand Dataset Text" : "Load Dataset Text"}
+        </DialogTitle>
+        <DialogContent dividers>
+          {datasetTextDialogError && (
+            <Alert severity="error" sx={{ mb: 1 }}>
+              {datasetTextDialogError}
+            </Alert>
+          )}
+          {isLoadingSavedTexts ? (
+            <Stack alignItems="center" sx={{ py: 4 }}>
+              <CircularProgress size={24} />
+            </Stack>
+          ) : savedDatasetTexts.length === 0 ? (
+            <Typography
+              color="text.secondary"
+              sx={{ py: 3, textAlign: "center" }}
+            >
+              Chưa có dataset text nào được lưu.
+            </Typography>
+          ) : (
+            <List disablePadding>
+              {savedDatasetTexts.map((savedText) => (
+                <ListItemButton
+                  key={savedText.id}
+                  onClick={() => handleLoadDatasetText(savedText)}
+                  disabled={isAppendingDatasetText}
+                  sx={{ borderRadius: 1 }}
+                >
+                  <ListItemText
+                    primary={savedText.name}
+                    secondary={`${savedText.segments.length} đoạn · ${new Date(
+                      savedText.createdAt,
+                    ).toLocaleString("vi-VN")}`}
+                  />
+                </ListItemButton>
+              ))}
+            </List>
+          )}
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setLoadTextDialogOpen(false)}>Đóng</Button>
+        </DialogActions>
+      </Dialog>
     </Stack>
   );
 }

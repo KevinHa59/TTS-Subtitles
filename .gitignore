@@ -26,6 +26,8 @@ bgm_storage/
 join_audio_storage/
 join_split_video_storage/
 video_dubbing_storage/
+voice_blend_storage/
+dataset_text_storage/
 piper_workspace/
 voice-server/OpenVoice/checkpoints_v2/
 voice-server/OpenVoice/profiles/

@@ -139,6 +139,8 @@ interface DatasetVoiceOption {
   name: string;
   speakerId?: number;
   hasLocalFile?: boolean;
+  recipeId?: string;
+  datasetVoiceName?: string;
 }
 
 interface VoiceClonePageProps {
