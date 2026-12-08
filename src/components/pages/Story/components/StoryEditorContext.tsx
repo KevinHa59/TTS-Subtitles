@@ -17,6 +17,7 @@ import type { VoiceOption } from "../storyCharacterUtils";
 
 export type StoryProjectSummary = Pick<Story, "id" | "title"> & {
   paragraphsCount?: number;
+  backgroundImageUrl?: string | null;
 };
 
 interface StoryEditorContextValue {
@@ -38,6 +39,7 @@ interface StoryEditorContextValue {
   setProjectListOpen: Dispatch<SetStateAction<boolean>>;
   loadProjects: () => Promise<void>;
   openProject: (projectId: string) => Promise<void>;
+  closeProject: () => void;
   deleteProject: (projectId: string) => Promise<void>;
   updateParagraphText: (paragraphIndex: number, text: string) => void;
   updateParagraphPause: (
@@ -378,6 +380,9 @@ export function StoryEditorProvider({
 
   useEffect(() => {
     void loadProjects();
+    const projectId = new URLSearchParams(window.location.search).get("id");
+    if (projectId) void openProject(projectId);
+
     const loadVoices = async () => {
       try {
         const response = await fetch("/api/voices");
@@ -451,6 +456,17 @@ export function StoryEditorProvider({
     } finally {
       if (requestId === loadRequestId.current) setLoadingProjectId(null);
     }
+  };
+
+  const closeProject = () => {
+    loadRequestId.current += 1;
+    storyEventsRef.current?.close();
+    storyEventsRef.current = null;
+    stopParagraphPlayback();
+    setActiveProject(null);
+    setIsStoppingAudioGeneration(false);
+    setLoadingProjectId(null);
+    setProjectListOpen(false);
   };
 
   const deleteProject = async (projectId: string) => {
@@ -908,6 +924,7 @@ export function StoryEditorProvider({
         setProjectListOpen,
         loadProjects,
         openProject,
+        closeProject,
         deleteProject,
         updateParagraphText,
         updateParagraphPause,

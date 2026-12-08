@@ -20,19 +20,41 @@ function formatFilterNumber(value: number) {
 function runFfmpeg(
   ffmpegPath: string,
   args: string[],
+  signal?: AbortSignal,
 ): Promise<void> {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new DOMException("Tạo master audio đã dừng.", "AbortError"));
+      return;
+    }
     let stderr = "";
     const process = spawn(ffmpegPath, args, {
       stdio: ["ignore", "ignore", "pipe"],
     });
+    const handleAbort = () => {
+      process.kill();
+    };
+    signal?.addEventListener("abort", handleAbort, { once: true });
+    const cleanup = () => signal?.removeEventListener("abort", handleAbort);
 
     process.stderr.setEncoding("utf8");
     process.stderr.on("data", (chunk: string) => {
       stderr = `${stderr}${chunk}`.slice(-16_000);
     });
-    process.once("error", reject);
+    process.once("error", (error) => {
+      cleanup();
+      reject(
+        signal?.aborted
+          ? new DOMException("Tạo master audio đã dừng.", "AbortError")
+          : error,
+      );
+    });
     process.once("close", (code) => {
+      cleanup();
+      if (signal?.aborted) {
+        reject(new DOMException("Tạo master audio đã dừng.", "AbortError"));
+        return;
+      }
       if (code === 0) {
         resolve();
       } else {
@@ -51,6 +73,7 @@ export async function renderTimelineMasterAudio(
   sources: TimelineAudioSource[],
   duration: number,
   outputPath: string,
+  signal?: AbortSignal,
 ) {
   if (sources.length === 0) {
     throw new Error("Timeline không có audio để tạo master.");
@@ -101,7 +124,10 @@ export async function renderTimelineMasterAudio(
   try {
     await fs.promises.mkdir(directory, { recursive: true });
     await fs.promises.writeFile(filterPath, filters.join(";\n"), "utf8");
-    await runFfmpeg(ffmpegPath, args);
+    await runFfmpeg(ffmpegPath, args, signal);
+    if (signal?.aborted) {
+      throw new DOMException("Tạo master audio đã dừng.", "AbortError");
+    }
     const outputStats = await fs.promises.stat(temporaryOutputPath);
     if (outputStats.size === 0) {
       throw new Error("FFmpeg tạo master audio rỗng.");

@@ -1,0 +1,64 @@
+@font-face { font-family: "Asimovian"; src: url("/assets/fonts/Asimovian-Regular.ttf") format("truetype"); font-style: normal; font-weight: 400; font-display: swap; }
+@font-face { font-family: "Bangers"; src: url("/assets/fonts/Bangers-Regular.ttf") format("truetype"); font-style: normal; font-weight: 400; font-display: swap; }
+@font-face { font-family: "Conthrax"; src: url("/assets/fonts/Conthrax-SemiBold.otf") format("opentype"); font-style: normal; font-weight: 600; font-display: swap; }
+@font-face { font-family: "Genos"; src: url("/assets/fonts/Genos-Thin.ttf") format("truetype"); font-style: normal; font-weight: 100; font-display: swap; }
+@font-face { font-family: "Genos"; src: url("/assets/fonts/Genos-ThinItalic.ttf") format("truetype"); font-style: italic; font-weight: 100; font-display: swap; }
+@font-face { font-family: "Genos"; src: url("/assets/fonts/Genos-ExtraLight.ttf") format("truetype"); font-style: normal; font-weight: 200; font-display: swap; }
+@font-face { font-family: "Genos"; src: url("/assets/fonts/Genos-ExtraLightItalic.ttf") format("truetype"); font-style: italic; font-weight: 200; font-display: swap; }
+@font-face { font-family: "Genos"; src: url("/assets/fonts/Genos-Light.ttf") format("truetype"); font-style: normal; font-weight: 300; font-display: swap; }
+@font-face { font-family: "Genos"; src: url("/assets/fonts/Genos-LightItalic.ttf") format("truetype"); font-style: italic; font-weight: 300; font-display: swap; }
+@font-face { font-family: "Genos"; src: url("/assets/fonts/Genos-Regular.ttf") format("truetype"); font-style: normal; font-weight: 400; font-display: swap; }
+@font-face { font-family: "Genos"; src: url("/assets/fonts/Genos-Italic.ttf") format("truetype"); font-style: italic; font-weight: 400; font-display: swap; }
+@font-face { font-family: "Genos"; src: url("/assets/fonts/Genos-Medium.ttf") format("truetype"); font-style: normal; font-weight: 500; font-display: swap; }
+@font-face { font-family: "Genos"; src: url("/assets/fonts/Genos-MediumItalic.ttf") format("truetype"); font-style: italic; font-weight: 500; font-display: swap; }
+@font-face { font-family: "Genos"; src: url("/assets/fonts/Genos-SemiBold.ttf") format("truetype"); font-style: normal; font-weight: 600; font-display: swap; }
+@font-face { font-family: "Genos"; src: url("/assets/fonts/Genos-SemiBoldItalic.ttf") format("truetype"); font-style: italic; font-weight: 600; font-display: swap; }
+@font-face { font-family: "Genos"; src: url("/assets/fonts/Genos-Bold.ttf") format("truetype"); font-style: normal; font-weight: 700; font-display: swap; }
+@font-face { font-family: "Genos"; src: url("/assets/fonts/Genos-BoldItalic.ttf") format("truetype"); font-style: italic; font-weight: 700; font-display: swap; }
+@font-face { font-family: "Genos"; src: url("/assets/fonts/Genos-ExtraBold.ttf") format("truetype"); font-style: normal; font-weight: 800; font-display: swap; }
+@font-face { font-family: "Genos"; src: url("/assets/fonts/Genos-ExtraBoldItalic.ttf") format("truetype"); font-style: italic; font-weight: 800; font-display: swap; }
+@font-face { font-family: "Genos"; src: url("/assets/fonts/Genos-Black.ttf") format("truetype"); font-style: normal; font-weight: 900; font-display: swap; }
+@font-face { font-family: "Genos"; src: url("/assets/fonts/Genos-BlackItalic.ttf") format("truetype"); font-style: italic; font-weight: 900; font-display: swap; }
+@font-face { font-family: "Goldman"; src: url("/assets/fonts/Goldman-Regular.ttf") format("truetype"); font-style: normal; font-weight: 400; font-display: swap; }
+@font-face { font-family: "Goldman"; src: url("/assets/fonts/Goldman-Bold.ttf") format("truetype"); font-style: normal; font-weight: 700; font-display: swap; }
+@font-face { font-family: "Kolker Brush"; src: url("/assets/fonts/KolkerBrush-Regular.ttf") format("truetype"); font-style: normal; font-weight: 400; font-display: swap; }
+@font-face { font-family: "Lemon Tuesday"; src: url("/assets/fonts/Lemon%20Tuesday.otf") format("opentype"); font-style: normal; font-weight: 400; font-display: swap; }
+@font-face { font-family: "Lemonada"; src: url("/assets/fonts/Lemonada-Light.ttf") format("truetype"); font-style: normal; font-weight: 300; font-display: swap; }
+@font-face { font-family: "Lemonada"; src: url("/assets/fonts/Lemonada-Regular.ttf") format("truetype"); font-style: normal; font-weight: 400; font-display: swap; }
+@font-face { font-family: "Lemonada"; src: url("/assets/fonts/Lemonada-SemiBold.ttf") format("truetype"); font-style: normal; font-weight: 600; font-display: swap; }
+@font-face { font-family: "Lemonada"; src: url("/assets/fonts/Lemonada-Bold.ttf") format("truetype"); font-style: normal; font-weight: 700; font-display: swap; }
+@font-face { font-family: "Miama"; src: url("/assets/fonts/Miama.ttf") format("truetype"); font-style: normal; font-weight: 400; font-display: swap; }
+@font-face { font-family: "Playball"; src: url("/assets/fonts/Playball-Regular.ttf") format("truetype"); font-style: normal; font-weight: 400; font-display: swap; }
+@font-face { font-family: "Protest Revolution"; src: url("/assets/fonts/ProtestRevolution-Regular.ttf") format("truetype"); font-style: normal; font-weight: 400; font-display: swap; }
+@font-face { font-family: "Rajdhani"; src: url("/assets/fonts/Rajdhani-Light.ttf") format("truetype"); font-style: normal; font-weight: 300; font-display: swap; }
+@font-face { font-family: "Rajdhani"; src: url("/assets/fonts/Rajdhani-Regular.ttf") format("truetype"); font-style: normal; font-weight: 400; font-display: swap; }
+@font-face { font-family: "Rajdhani"; src: url("/assets/fonts/Rajdhani-Medium.ttf") format("truetype"); font-style: normal; font-weight: 500; font-display: swap; }
+@font-face { font-family: "Rajdhani"; src: url("/assets/fonts/Rajdhani-SemiBold.ttf") format("truetype"); font-style: normal; font-weight: 600; font-display: swap; }
+@font-face { font-family: "Rajdhani"; src: url("/assets/fonts/Rajdhani-Bold.ttf") format("truetype"); font-style: normal; font-weight: 700; font-display: swap; }
+@font-face { font-family: "Science Gothic"; src: url("/assets/fonts/ScienceGothic-Thin.ttf") format("truetype"); font-style: normal; font-weight: 100; font-display: swap; }
+@font-face { font-family: "Science Gothic"; src: url("/assets/fonts/ScienceGothic-ExtraLight.ttf") format("truetype"); font-style: normal; font-weight: 200; font-display: swap; }
+@font-face { font-family: "Science Gothic"; src: url("/assets/fonts/ScienceGothic-Light.ttf") format("truetype"); font-style: normal; font-weight: 300; font-display: swap; }
+@font-face { font-family: "Science Gothic"; src: url("/assets/fonts/ScienceGothic-Regular.ttf") format("truetype"); font-style: normal; font-weight: 400; font-display: swap; }
+@font-face { font-family: "Science Gothic"; src: url("/assets/fonts/ScienceGothic-Medium.ttf") format("truetype"); font-style: normal; font-weight: 500; font-display: swap; }
+@font-face { font-family: "Science Gothic"; src: url("/assets/fonts/ScienceGothic-SemiBold.ttf") format("truetype"); font-style: normal; font-weight: 600; font-display: swap; }
+@font-face { font-family: "Science Gothic"; src: url("/assets/fonts/ScienceGothic-Bold.ttf") format("truetype"); font-style: normal; font-weight: 700; font-display: swap; }
+@font-face { font-family: "Science Gothic"; src: url("/assets/fonts/ScienceGothic-ExtraBold.ttf") format("truetype"); font-style: normal; font-weight: 800; font-display: swap; }
+@font-face { font-family: "Science Gothic"; src: url("/assets/fonts/ScienceGothic-Black.ttf") format("truetype"); font-style: normal; font-weight: 900; font-display: swap; }
+@font-face { font-family: "Ysabeau"; src: url("/assets/fonts/Ysabeau-Thin.ttf") format("truetype"); font-style: normal; font-weight: 100; font-display: swap; }
+@font-face { font-family: "Ysabeau"; src: url("/assets/fonts/Ysabeau-ThinItalic.ttf") format("truetype"); font-style: italic; font-weight: 100; font-display: swap; }
+@font-face { font-family: "Ysabeau"; src: url("/assets/fonts/Ysabeau-ExtraLight.ttf") format("truetype"); font-style: normal; font-weight: 200; font-display: swap; }
+@font-face { font-family: "Ysabeau"; src: url("/assets/fonts/Ysabeau-ExtraLightItalic.ttf") format("truetype"); font-style: italic; font-weight: 200; font-display: swap; }
+@font-face { font-family: "Ysabeau"; src: url("/assets/fonts/Ysabeau-Light.ttf") format("truetype"); font-style: normal; font-weight: 300; font-display: swap; }
+@font-face { font-family: "Ysabeau"; src: url("/assets/fonts/Ysabeau-LightItalic.ttf") format("truetype"); font-style: italic; font-weight: 300; font-display: swap; }
+@font-face { font-family: "Ysabeau"; src: url("/assets/fonts/Ysabeau-Regular.ttf") format("truetype"); font-style: normal; font-weight: 400; font-display: swap; }
+@font-face { font-family: "Ysabeau"; src: url("/assets/fonts/Ysabeau-Italic.ttf") format("truetype"); font-style: italic; font-weight: 400; font-display: swap; }
+@font-face { font-family: "Ysabeau"; src: url("/assets/fonts/Ysabeau-Medium.ttf") format("truetype"); font-style: normal; font-weight: 500; font-display: swap; }
+@font-face { font-family: "Ysabeau"; src: url("/assets/fonts/Ysabeau-MediumItalic.ttf") format("truetype"); font-style: italic; font-weight: 500; font-display: swap; }
+@font-face { font-family: "Ysabeau"; src: url("/assets/fonts/Ysabeau-SemiBold.ttf") format("truetype"); font-style: normal; font-weight: 600; font-display: swap; }
+@font-face { font-family: "Ysabeau"; src: url("/assets/fonts/Ysabeau-SemiBoldItalic.ttf") format("truetype"); font-style: italic; font-weight: 600; font-display: swap; }
+@font-face { font-family: "Ysabeau"; src: url("/assets/fonts/Ysabeau-Bold.ttf") format("truetype"); font-style: normal; font-weight: 700; font-display: swap; }
+@font-face { font-family: "Ysabeau"; src: url("/assets/fonts/Ysabeau-BoldItalic.ttf") format("truetype"); font-style: italic; font-weight: 700; font-display: swap; }
+@font-face { font-family: "Ysabeau"; src: url("/assets/fonts/Ysabeau-ExtraBold.ttf") format("truetype"); font-style: normal; font-weight: 800; font-display: swap; }
+@font-face { font-family: "Ysabeau"; src: url("/assets/fonts/Ysabeau-ExtraBoldItalic.ttf") format("truetype"); font-style: italic; font-weight: 800; font-display: swap; }
+@font-face { font-family: "Ysabeau"; src: url("/assets/fonts/Ysabeau-Black.ttf") format("truetype"); font-style: normal; font-weight: 900; font-display: swap; }
+@font-face { font-family: "Ysabeau"; src: url("/assets/fonts/Ysabeau-BlackItalic.ttf") format("truetype"); font-style: italic; font-weight: 900; font-display: swap; }

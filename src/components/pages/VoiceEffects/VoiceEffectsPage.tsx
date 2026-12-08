@@ -471,10 +471,12 @@ export default function VoiceEffectsPage() {
   const [text, setText] = useState(SAMPLE_TEXT);
   const [isGenerating, setIsGenerating] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [loopPreview, setLoopPreview] = useState(false);
   const [advanced, setAdvanced] = useState(false);
   const [error, setError] = useState("");
   const audioUrlRef = useRef("");
   const playerRef = useRef<Tone.Player | null>(null);
+  const loopPreviewRef = useRef(false);
   const effectNodesRef = useRef<Tone.ToneAudioNode[]>([]);
   const graphRef = useRef<VoiceEffectGraph | null>(null);
   const normalizeGainRef = useRef(0);
@@ -617,6 +619,7 @@ export default function VoiceEffectsPage() {
         normalizeGainRef.current = 0;
       }
       player.volume.value = normalizeGainRef.current * settings.normalize + settings.autoGain * 3;
+      player.loop = loopPreviewRef.current;
       playerRef.current = player;
       player.onstop = () => setIsPlaying(false);
       await player.load(sourceUrl);
@@ -714,15 +717,33 @@ export default function VoiceEffectsPage() {
                   <Volume2 className="h-4 w-4" />
                   {isGenerating ? "Đang tạo giọng..." : audioUrl ? "Tạo lại giọng mẫu" : "Tạo giọng mẫu"}
                 </button>
-                <button
-                  type="button"
-                  onClick={handlePlay}
-                  disabled={isGenerating}
-                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-amber-400 px-3 py-2.5 text-sm font-bold text-slate-950 hover:bg-amber-300 disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  {isPlaying ? <Sparkles className="h-4 w-4" /> : <Play className="h-4 w-4" />}
-                  {isPlaying ? "Dừng preview" : "Nghe hiệu ứng"}
-                </button>
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={handlePlay}
+                    disabled={isGenerating}
+                    className="inline-flex min-w-0 flex-1 items-center justify-center gap-2 rounded-xl bg-amber-400 px-3 py-2.5 text-sm font-bold text-slate-950 hover:bg-amber-300 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {isPlaying ? <Sparkles className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+                    {isPlaying ? "Dừng preview" : "Nghe hiệu ứng"}
+                  </button>
+                  <label className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 text-xs text-slate-300">
+                    <input
+                      type="checkbox"
+                      checked={loopPreview}
+                      onChange={(event) => {
+                        const { checked } = event.target;
+                        loopPreviewRef.current = checked;
+                        setLoopPreview(checked);
+                        if (playerRef.current) {
+                          playerRef.current.loop = checked;
+                        }
+                      }}
+                      className="h-4 w-4 accent-amber-400"
+                    />
+                    Loop
+                  </label>
+                </div>
               </div>
               {audioUrl && (
                 <p className="text-xs text-emerald-300">

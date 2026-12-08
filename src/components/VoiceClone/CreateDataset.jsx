@@ -106,6 +106,7 @@ export default function CreateDataset(props) {
   const [clean, setClean] = useState(false);
   const [batchMode, setBatchMode] = useState(false);
   const [batchSize, setBatchSize] = useState(5);
+  const [shutdownOnComplete, setShutdownOnComplete] = useState(false);
   const [pendingVoiceSettings, setPendingVoiceSettings] = useState(null);
   const [sourceText, setSourceText] = useState("");
   const [segments, setSegments] = useState([]);
@@ -131,6 +132,7 @@ export default function CreateDataset(props) {
   const [loadingDatasetId, setLoadingDatasetId] = useState("");
   const [deletingDatasetId, setDeletingDatasetId] = useState("");
   const [isRequestingStop, setIsRequestingStop] = useState(false);
+  const [isCancellingShutdown, setIsCancellingShutdown] = useState(false);
   const [isDeletingIncompleteSegments, setIsDeletingIncompleteSegments] =
     useState(false);
   const generationRef = useRef({
@@ -294,12 +296,19 @@ export default function CreateDataset(props) {
           setIsGenerating(false);
           setJobId("");
           setSuccess(
-            data.job.stopped
+            `${data.job.stopped
               ? `Đã dừng và lưu dataset "${data.job.dataset.voiceName}".`
               : wasExtension
                 ? `Đã mở rộng dataset "${data.job.dataset.voiceName}".`
-                : `Đã tạo dataset "${data.job.dataset.voiceName}".`,
+                : `Đã tạo dataset "${data.job.dataset.voiceName}".`}${
+              data.job.shutdownScheduledAt
+                ? " PC sẽ tắt sau 60 giây; có thể hủy bằng nút Hủy tắt PC."
+                : data.job.shutdownError
+                  ? ` Dataset đã lưu nhưng không thể lên lịch tắt PC: ${data.job.shutdownError}`
+                  : ""
+            }`,
           );
+          setShutdownOnComplete(false);
           refreshDatasets();
           return;
         }
@@ -778,6 +787,7 @@ export default function CreateDataset(props) {
           clean,
           batchMode,
           batchSize,
+          shutdownOnComplete,
           ...(selectedVoiceOption.recipeId
             ? { recipeId: selectedVoiceOption.recipeId }
             : {}),
@@ -820,6 +830,28 @@ export default function CreateDataset(props) {
       setError(stopError.message || "Không thể dừng tác vụ tạo dataset.");
     } finally {
       setIsRequestingStop(false);
+    }
+  };
+
+  const handleCancelScheduledShutdown = async () => {
+    if (!job?.id || isCancellingShutdown) return;
+    setIsCancellingShutdown(true);
+    setError("");
+    try {
+      const response = await fetch(
+        `/api/dataset/tts/${encodeURIComponent(job.id)}/cancel-shutdown`,
+        { method: "POST" },
+      );
+      const data = await response.json();
+      if (!response.ok || !data.success) {
+        throw new Error(data.error || "Không thể hủy lịch tắt PC.");
+      }
+      setJob(data.job);
+      setSuccess("Đã hủy lịch tắt PC.");
+    } catch (cancelError) {
+      setError(cancelError.message || "Không thể hủy lịch tắt PC.");
+    } finally {
+      setIsCancellingShutdown(false);
     }
   };
 
@@ -940,9 +972,38 @@ export default function CreateDataset(props) {
                 sx={{ color: "rgba(255,255,255,0.5)" }}
               >
                 {batchMode
-                  ? "Batch theo nhóm và tự tắt F5/OpenVoice sau mỗi pha."
+                  ? "Batch theo nhóm, tự tắt GPU sau mỗi pha và lưu dataset sau mỗi Batch."
                   : "Cần bật F5 TTS worker trong thanh điều hướng trước khi tạo."}
               </Typography>
+              <FormControlLabel
+                control={
+                  <Checkbox
+                    checked={shutdownOnComplete}
+                    disabled={isGenerating}
+                    onChange={(event) =>
+                      setShutdownOnComplete(event.target.checked)
+                    }
+                    sx={{
+                      color: "#64748b",
+                      "&.Mui-checked": { color: "#f59e0b" },
+                    }}
+                  />
+                }
+                label={
+                  <Typography variant="body2">
+                    Tắt PC sau khi tạo dataset thành công
+                  </Typography>
+                }
+              />
+              {shutdownOnComplete && (
+                <Typography
+                  variant="caption"
+                  sx={{ color: "rgba(255,255,255,0.5)", ml: 4 }}
+                >
+                  PC sẽ tắt sau 60 giây; có thể hủy bằng nút Hủy tắt PC. Không
+                  áp dụng nếu job lỗi hoặc Dừng &amp; Lưu.
+                </Typography>
+              )}
               <Stack
                 direction={"row"}
                 sx={{ alignItems: "center", justifyContent: "space-between" }}
@@ -981,8 +1042,8 @@ export default function CreateDataset(props) {
                     sx={{ color: "rgba(255,255,255,0.5)" }}
                   >
                     {selectedVoiceOption?.recipeId
-                      ? `1–${BATCH_SIZE_MAX} câu. Piper tạo câu kế tiếp trong khi OpenVoice chuyển câu hiện tại; F5 Clean chạy sau khi xong nhóm nếu được chọn.`
-                      : `1–${BATCH_SIZE_MAX} câu. Piper xử lý theo nhóm; F5 Clean chạy sau khi xong nhóm nếu được chọn.`}
+                      ? `1–${BATCH_SIZE_MAX} câu. Piper tạo câu kế tiếp trong khi OpenVoice chuyển câu hiện tại; F5 Clean chạy sau khi xong nhóm nếu được chọn. Tự lưu sau mỗi Batch.`
+                      : `1–${BATCH_SIZE_MAX} câu. Piper xử lý theo nhóm; F5 Clean chạy sau khi xong nhóm nếu được chọn. Tự lưu sau mỗi Batch.`}
                   </Typography>
                 </Stack>
               )}
@@ -1626,6 +1687,17 @@ export default function CreateDataset(props) {
                       {isRequestingStop || job?.stopRequested
                         ? "Đang dừng..."
                         : "Dừng & Lưu Dataset"}
+                    </Button>
+                  )}
+                  {job?.shutdownScheduledAt && (
+                    <Button
+                      variant="outlined"
+                      color="warning"
+                      onClick={handleCancelScheduledShutdown}
+                      disabled={isCancellingShutdown}
+                      sx={{ textTransform: "none" }}
+                    >
+                      {isCancellingShutdown ? "Đang hủy..." : "Hủy tắt PC"}
                     </Button>
                   )}
                 </Stack>

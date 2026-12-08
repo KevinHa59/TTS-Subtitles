@@ -1,5 +1,6 @@
 import fs from "fs";
 import path from "path";
+import { randomUUID } from "node:crypto";
 import os, { availableParallelism } from "node:os";
 import { spawn, spawnSync, execSync } from "child_process";
 import { PROJECT_ROOT } from "../../../utils/projectPaths";
@@ -1015,6 +1016,139 @@ export function saveGeneratedTtsDataset(
     return info;
   } catch (error) {
     fs.rmSync(datasetDir, { recursive: true, force: true });
+    throw error;
+  }
+}
+
+export function appendGeneratedTtsDataset(
+  datasetId: string,
+  newClips: GeneratedTtsDatasetClip[],
+  ttsSettings?: DatasetTtsSettings,
+  sourceTextSegments?: string[],
+): DatasetInfo {
+  if (!/^[a-zA-Z0-9_-]+$/.test(datasetId)) {
+    throw new Error("Mã dataset không hợp lệ.");
+  }
+  const existingDataset = getDataset(datasetId);
+  if (!existingDataset) {
+    throw new Error(`Dataset ${datasetId} không tồn tại.`);
+  }
+  if (!Array.isArray(newClips) || newClips.length === 0) {
+    throw new Error("Cần có ít nhất một đoạn mới để mở rộng dataset.");
+  }
+  if (
+    sourceTextSegments &&
+    (sourceTextSegments.length === 0 ||
+      sourceTextSegments.length > 5000 ||
+      sourceTextSegments.some(
+        (segment) => typeof segment !== "string" || !segment.trim(),
+      ) ||
+      sourceTextSegments.reduce((total, segment) => total + segment.length, 0) >
+        5_000_000)
+  ) {
+    throw new Error("Danh sách dataset text không hợp lệ.");
+  }
+
+  const datasetDir = path.join(DATASETS_ROOT, datasetId);
+  const wavDir = path.join(datasetDir, "wav");
+  const metadataPath = path.join(datasetDir, "metadata.csv");
+  const infoPath = path.join(datasetDir, "info.json");
+  const existingFilenames = new Set(
+    existingDataset.clips.map((clip) => clip.filename),
+  );
+  const firstClipNumber = existingDataset.clips.length + 1;
+  const addedClips = newClips.map((source, index) => {
+    const text = source.text
+      .replace(/[\r\n]+/g, " ")
+      .replace(/\s*\|\s*/g, ", ")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!text) throw new Error(`Đoạn ${index + 1} không có transcript.`);
+    if (!isValidPiperPcmWav(source.wavPath)) {
+      throw new Error(
+        `Audio đoạn ${index + 1} không phải WAV PCM mono 22050 Hz hợp lệ.`,
+      );
+    }
+
+    const id = `clip_${String(firstClipNumber + index).padStart(4, "0")}`;
+    const filename = `${id}.wav`;
+    if (existingFilenames.has(filename)) {
+      throw new Error(`Audio ${filename} đã tồn tại trong dataset.`);
+    }
+    const durationMs = getPcmWavDurationMs(source.wavPath);
+    return {
+      sourcePath: source.wavPath,
+      clip: {
+        id,
+        filename,
+        text,
+        startMs: 0,
+        endMs: durationMs,
+        durationSec: durationMs / 1000,
+      } satisfies DatasetClip,
+    };
+  });
+  const stagedPaths: string[] = [];
+
+  try {
+    fs.mkdirSync(wavDir, { recursive: true });
+    for (const { sourcePath, clip } of addedClips) {
+      const stagedPath = path.join(
+        wavDir,
+        `.${clip.filename}.${randomUUID()}.tmp`,
+      );
+      fs.copyFileSync(sourcePath, stagedPath);
+      if (!isValidPiperPcmWav(stagedPath)) {
+        throw new Error(`Audio ${clip.filename} không hợp lệ sau khi sao chép.`);
+      }
+      stagedPaths.push(stagedPath);
+
+      const destinationPath = path.join(wavDir, clip.filename);
+      fs.rmSync(destinationPath, { force: true });
+      fs.renameSync(stagedPath, destinationPath);
+    }
+
+    const clips = [
+      ...existingDataset.clips,
+      ...addedClips.map(({ clip }) => clip),
+    ];
+    const updatedDataset: DatasetInfo = {
+      ...existingDataset,
+      ...(ttsSettings ? { ttsSettings } : {}),
+      ...(sourceTextSegments ? { sourceTextSegments } : {}),
+      totalClips: clips.length,
+      totalDurationSec:
+        Math.round(
+          clips.reduce((total, clip) => total + clip.durationSec, 0) * 10,
+        ) / 10,
+      clips,
+    };
+    const metadataTempPath = `${metadataPath}.${randomUUID()}.tmp`;
+    stagedPaths.push(metadataTempPath);
+    fs.writeFileSync(
+      metadataTempPath,
+      clips.map((clip) => `${clip.id}|${clip.text}`).join("\n"),
+      "utf-8",
+    );
+    fs.renameSync(metadataTempPath, metadataPath);
+
+    const infoTempPath = `${infoPath}.${randomUUID()}.tmp`;
+    stagedPaths.push(infoTempPath);
+    fs.writeFileSync(
+      infoTempPath,
+      JSON.stringify(updatedDataset, null, 2),
+      "utf-8",
+    );
+    fs.renameSync(infoTempPath, infoPath);
+    fs.rmSync(path.join(datasetDir, `${datasetId}_dataset.zip`), {
+      force: true,
+    });
+
+    return updatedDataset;
+  } catch (error) {
+    for (const stagedPath of stagedPaths) {
+      fs.rmSync(stagedPath, { force: true });
+    }
     throw error;
   }
 }

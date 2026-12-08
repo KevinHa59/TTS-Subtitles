@@ -26,6 +26,7 @@ import { randomUUID } from "crypto";
 import { Transform } from "stream";
 import { pipeline } from "stream/promises";
 import { exec, execSync, spawn, spawnSync } from "child_process";
+import multer from "multer";
 import {
   AVAILABLE_MODELS,
   DEFAULT_MODEL,
@@ -39,6 +40,7 @@ import type {
   StoryMasterAudio,
   StoryMusicTrack,
   StoryTimelineCue,
+  StoryVideoEditorSettings,
 } from "./src/types/story";
 import {
   startBgmGeneration,
@@ -59,6 +61,18 @@ import {
 } from "./server/pages/Story/storyVideoExporter";
 import { renderTimelineMasterAudio } from "./server/pages/Story/timelineAudioMixer";
 import {
+  appendStoryEditorFrameChunk,
+  cancelStoryEditorExport,
+  clearStoryEditorExports,
+  createStoryEditorFrameUpload,
+  finishStoryEditorFrameUpload,
+  startStoryEditorAudioExport,
+  startStoryEditorVideoExport,
+  storyEditorExportJobs,
+  type StoryEditorExportJob,
+  type StoryEditorAudioFormat,
+} from "./server/pages/Story/storyEditorExporter";
+import {
   scanCustomModelsOnDisk,
   registerCustomVoice,
   deleteCustomVoice,
@@ -73,6 +87,7 @@ import {
   type GeneratedTtsDatasetClip,
   listDatasets,
   getDataset,
+  appendGeneratedTtsDataset,
   updateDatasetClip,
   updateDatasetMetadata,
   updateDatasetSourceText,
@@ -180,6 +195,7 @@ import {
 import {
   getGpuExecutionSettings,
   saveGpuExecutionSettings,
+  shouldUseGpu,
 } from "./utils/gpuExecutionSettings";
 import {
   getFileTransferStatus,
@@ -251,6 +267,9 @@ interface TextToSpeechDatasetJob {
   batchMode: boolean;
   batchSize: number;
   stopped?: boolean;
+  shutdownScheduledAt?: number;
+  shutdownCancelled?: boolean;
+  shutdownError?: string;
   dataset?: Pick<
     DatasetInfo,
     "id" | "voiceName" | "totalClips" | "totalDurationSec"
@@ -275,6 +294,110 @@ interface VoiceBlendRecipe {
 
 const textToSpeechDatasetJobs = new Map<string, TextToSpeechDatasetJob>();
 const activeDatasetExtensionJobs = new Map<string, string>();
+const SHUTDOWN_DELAY_SECONDS = 60;
+let scheduledDatasetShutdownJobId: string | undefined;
+
+function runWindowsShutdown(action: "schedule" | "cancel") {
+  if (process.platform !== "win32") {
+    throw new Error("Tự động tắt máy hiện chỉ được hỗ trợ trên Windows.");
+  }
+  const shutdownCommand =
+    action === "schedule"
+      ? `[DatasetShutdown]::Schedule([uint32]${SHUTDOWN_DELAY_SECONDS})`
+      : "[DatasetShutdown]::Cancel()";
+  const script = `
+$ErrorActionPreference = 'Stop'
+try {
+  Add-Type -TypeDefinition @'
+using System;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+
+public static class DatasetShutdown
+{
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool InitiateSystemShutdownEx(
+        string machineName,
+        string message,
+        uint timeout,
+        bool forceAppsClosed,
+        bool rebootAfterShutdown,
+        uint reason);
+
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool AbortSystemShutdown(string machineName);
+
+    public static void Schedule(uint timeout)
+    {
+        if (!InitiateSystemShutdownEx(
+            null,
+            "Dataset generation completed. The computer will shut down soon.",
+            timeout,
+            false,
+            false,
+            0x80000000))
+        {
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+        }
+    }
+
+    public static void Cancel()
+    {
+        if (!AbortSystemShutdown(null))
+        {
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+        }
+    }
+}
+'@
+  ${shutdownCommand}
+} catch {
+  [Console]::Error.WriteLine($_.Exception.Message)
+  exit 1
+}`;
+  const result = spawnSync(
+    "powershell.exe",
+    ["-NoProfile", "-NonInteractive", "-Command", script],
+    {
+      encoding: "utf8",
+      timeout: 15000,
+      windowsHide: true,
+    },
+  );
+  if (result.error) throw result.error;
+  if (result.status !== 0) {
+    throw new Error(
+      result.stderr?.trim() || `PowerShell thoát với mã ${result.status}.`,
+    );
+  }
+}
+
+function cancelScheduledDatasetShutdown() {
+  if (!scheduledDatasetShutdownJobId) return;
+
+  runWindowsShutdown("cancel");
+  const job = textToSpeechDatasetJobs.get(scheduledDatasetShutdownJobId);
+  if (job) {
+    job.shutdownScheduledAt = undefined;
+    job.shutdownCancelled = true;
+    job.message = "Đã hủy lịch tắt PC.";
+    job.updatedAt = Date.now();
+  }
+  scheduledDatasetShutdownJobId = undefined;
+}
+
+function scheduleDatasetShutdown(job: TextToSpeechDatasetJob) {
+  if (scheduledDatasetShutdownJobId) {
+    throw new Error("Đã có một lịch tắt PC đang chờ.");
+  }
+  runWindowsShutdown("schedule");
+  scheduledDatasetShutdownJobId = job.id;
+  job.shutdownScheduledAt = Date.now() + SHUTDOWN_DELAY_SECONDS * 1000;
+  job.updatedAt = Date.now();
+}
+
 function isDatasetBatchModeActive() {
   return [...textToSpeechDatasetJobs.values()].some(
     (job) => job.batchMode && job.status === "processing",
@@ -608,6 +731,20 @@ const STORIES_DIR = path.resolve(__dirname, "stories_storage");
 if (!fs.existsSync(STORIES_DIR)) {
   fs.mkdirSync(STORIES_DIR, { recursive: true });
 }
+const storyEditorExportUploadDirectory = path.join(
+  os.tmpdir(),
+  "tts-subtitles-story-editor-uploads",
+);
+fs.mkdirSync(storyEditorExportUploadDirectory, { recursive: true });
+const storyEditorExportUpload = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, callback) =>
+      callback(null, storyEditorExportUploadDirectory),
+    filename: (_req, _file, callback) =>
+      callback(null, `${randomUUID()}.webm`),
+  }),
+  limits: { fileSize: 8 * 1024 * 1024 * 1024, files: 1 },
+});
 
 const VIDEO_DUBBING_DIR = path.resolve(__dirname, "video_dubbing_storage");
 const joinAudioManager = new JoinAudioManager({
@@ -1620,6 +1757,7 @@ export interface StoryJob {
   paragraphs: StoryParagraph[];
   timelineCues?: StoryTimelineCue[];
   musicTracks?: StoryMusicTrack[];
+  videoEditorSettings?: StoryVideoEditorSettings;
   characters: StoryCharacter[];
   gapMs: number;
   outputFormat: "mp3" | "wav";
@@ -1647,6 +1785,7 @@ export interface StoryJob {
 const storyJobs = new Map<string, StoryJob>();
 const storySseClients = new Map<string, Set<Response>>();
 const storyStopRequests = new Set<string>();
+const activeTimelineMasterAudioRenders = new Set<string>();
 
 function getTimelineMasterAudioPath(storyId: string) {
   return path.join(STORIES_DIR, storyId, "timeline-master.mp3");
@@ -1844,15 +1983,17 @@ function addStoryLog(
   broadcastStoryEvent(job.id, "log", entry);
 }
 
-function saveStoryToDisk(story: StoryJob) {
+function saveStoryToDisk(story: StoryJob): boolean {
   try {
     if (!fs.existsSync(STORIES_DIR)) {
       fs.mkdirSync(STORIES_DIR, { recursive: true });
     }
     const filePath = path.join(STORIES_DIR, `${story.id}.json`);
     fs.writeFileSync(filePath, JSON.stringify(story, null, 2), "utf-8");
+    return true;
   } catch (err) {
     console.error(`[Story] Lỗi lưu truyện ${story.id}:`, err);
+    return false;
   }
 }
 
@@ -3820,17 +3961,339 @@ app.post("/api/audio/cleanup", (req: Request, res: Response) => {
 // -------------------------------------------------------------
 
 // List all stories
+const storyVideoBackgroundContentTypes = new Map([
+  ["image/jpeg", "jpg"],
+  ["image/png", "png"],
+  ["image/webp", "webp"],
+  ["image/gif", "gif"],
+]);
+
+function isStoryVideoEditorSettings(
+  value: unknown,
+  storyId: string,
+): value is StoryVideoEditorSettings {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const settings = value as Record<string, unknown>;
+  if (
+    (settings.previewRatio !== "16:9" && settings.previewRatio !== "9:16") ||
+    !Array.isArray(settings.layers) ||
+    typeof settings.backgroundScale !== "number" ||
+    !Number.isFinite(settings.backgroundScale) ||
+    settings.backgroundScale < 1 ||
+    settings.backgroundScale > 10
+  ) {
+    return false;
+  }
+
+  const validVideoEffects =
+    settings.videoEffects === undefined ||
+    (Array.isArray(settings.videoEffects) &&
+      settings.videoEffects.every((value) => {
+        if (!value || typeof value !== "object" || Array.isArray(value)) {
+          return false;
+        }
+        const effect = value as Record<string, unknown>;
+        return (
+          typeof effect.id === "string" &&
+          effect.id.length > 0 &&
+          [
+            "vhs",
+            "flicker",
+            "eq",
+            "hue",
+            "noise",
+            "chromashift",
+            "scanlines",
+            "gblur",
+            "unsharp",
+            "vignette",
+            "grayscale",
+            "negate",
+            "hflip",
+            "vflip",
+          ].includes(String(effect.type)) &&
+          typeof effect.intensity === "number" &&
+          Number.isFinite(effect.intensity) &&
+          effect.intensity >= 0 &&
+          effect.intensity <= 100
+        );
+      }));
+  if (!validVideoEffects) return false;
+
+  const validLayers = settings.layers.every((value) => {
+    if (!value || typeof value !== "object" || Array.isArray(value)) {
+      return false;
+    }
+    const layer = value as Record<string, unknown>;
+    if (
+      typeof layer.id !== "string" ||
+      typeof layer.label !== "string" ||
+      typeof layer.text !== "string" ||
+      !["text", "subtitle", "wave"].includes(String(layer.type)) ||
+      typeof layer.x !== "number" ||
+      !Number.isFinite(layer.x) ||
+      typeof layer.y !== "number" ||
+      !Number.isFinite(layer.y)
+    ) {
+      return false;
+    }
+    const validScales = ["scaleX", "scaleY"].every(
+      (key) =>
+        layer[key] === undefined ||
+        (typeof layer[key] === "number" &&
+          Number.isFinite(layer[key]) &&
+          layer[key] >= 0.5 &&
+          layer[key] <= 2),
+    );
+    const validStyles = [
+      "textStyle",
+      "subtitleCommonStyle",
+      "subtitleContentStyle",
+      "subtitleCharacterStyle",
+      "waveStyle",
+    ].every(
+      (key) =>
+        layer[key] === undefined ||
+        (Boolean(layer[key]) &&
+          typeof layer[key] === "object" &&
+          !Array.isArray(layer[key])),
+    );
+    const waveStyle = layer.waveStyle;
+    const validWaveStyle =
+      waveStyle === undefined ||
+      (Boolean(waveStyle) &&
+        typeof waveStyle === "object" &&
+        !Array.isArray(waveStyle) &&
+        (() => {
+          const style = waveStyle as Record<string, unknown>;
+          return (
+            [
+              "point",
+              "line",
+              "p2p",
+              "cline",
+              "bar",
+              "dot",
+              "bars",
+              "mirror",
+              "circle",
+            ].includes(
+              String(style.display),
+            ) &&
+            (style.visualization === undefined ||
+              ["waveform", "spectrum"].includes(
+                String(style.visualization),
+              )) &&
+            (style.amplitudeScale === undefined ||
+              ["linear", "log", "sqrt", "cbrt"].includes(
+                String(style.amplitudeScale),
+              )) &&
+            (style.frequencyScale === undefined ||
+              ["linear", "log", "rlog"].includes(
+                String(style.frequencyScale),
+              )) &&
+            (style.drawMode === undefined ||
+              ["scale", "full"].includes(String(style.drawMode))) &&
+            (style.splitChannels === undefined ||
+              typeof style.splitChannels === "boolean") &&
+            typeof style.color === "string" &&
+            /^#[0-9a-f]{6}$/i.test(style.color) &&
+            typeof style.accentColor === "string" &&
+            /^#[0-9a-f]{6}$/i.test(style.accentColor) &&
+            typeof style.opacity === "number" &&
+            Number.isFinite(style.opacity) &&
+            style.opacity >= 0 &&
+            style.opacity <= 100 &&
+            typeof style.barCount === "number" &&
+            Number.isInteger(style.barCount) &&
+            style.barCount >= 8 &&
+            style.barCount <= 128 &&
+            typeof style.amplitude === "number" &&
+            Number.isFinite(style.amplitude) &&
+            style.amplitude >= 0.1 &&
+            style.amplitude <= 3 &&
+            typeof style.glow === "number" &&
+            Number.isFinite(style.glow) &&
+            style.glow >= 0 &&
+            style.glow <= 30
+          );
+        })());
+    const fx = layer.subtitleFx;
+    if (fx !== undefined) {
+      if (!fx || typeof fx !== "object" || Array.isArray(fx)) return false;
+      const settings = fx as Record<string, unknown>;
+      if (
+        !["inDuration", "outDuration"].every(
+          (key) =>
+            typeof settings[key] === "number" &&
+            Number.isFinite(settings[key]) &&
+            settings[key] >= 0 &&
+            settings[key] <= 2,
+        ) ||
+        !["inEffect", "outEffect"].every((key) =>
+          [
+            "none",
+            "fade",
+            "slide-left",
+            "slide-right",
+            "slide-up",
+            "slide-down",
+            "zoom-in",
+            "zoom-out",
+          ].includes(String(settings[key])),
+        )
+      ) {
+        return false;
+      }
+    }
+    return validScales && validStyles && validWaveStyle;
+  });
+  if (!validLayers) return false;
+
+  const backgroundEffects = settings.backgroundEffects;
+  if (backgroundEffects !== undefined) {
+    if (
+      !backgroundEffects ||
+      typeof backgroundEffects !== "object" ||
+      Array.isArray(backgroundEffects)
+    ) {
+      return false;
+    }
+    const effects = backgroundEffects as Record<string, unknown>;
+    const ranges: Record<string, [number, number]> = {
+      brightness: [-1, 1],
+      contrast: [0, 2],
+      saturation: [0, 3],
+      gamma: [0.1, 3],
+      noise: [0, 100],
+      vignette: [0, 1],
+    };
+    if (
+      !Object.entries(ranges).every(([key, [min, max]]) => {
+        const effect = effects[key];
+        return (
+          typeof effect === "number" &&
+          Number.isFinite(effect) &&
+          effect >= min &&
+          effect <= max
+        );
+      })
+    ) {
+      return false;
+    }
+  }
+
+  const background = settings.backgroundImage;
+  if (background === null) return true;
+  if (!background || typeof background !== "object" || Array.isArray(background)) {
+    return false;
+  }
+  const asset = background as Record<string, unknown>;
+  const storageKey =
+    typeof asset.storageKey === "string" ? asset.storageKey : "";
+  return (
+    typeof asset.name === "string" &&
+    asset.name.length <= 255 &&
+    typeof asset.mimeType === "string" &&
+    storyVideoBackgroundContentTypes.has(asset.mimeType) &&
+    /^[0-9a-f-]{36}\.(jpg|png|webp|gif)$/i.test(storageKey) &&
+    asset.url ===
+      `/api/stories/${storyId}/video-background/${storageKey}`
+  );
+}
+
+app.get(
+  "/api/stories/:storyId/video-background/:storageKey",
+  (req: Request, res: Response) => {
+  const story = storyJobs.get(req.params.storyId);
+  const storageKey = req.params.storageKey;
+  if (!story || !/^[0-9a-f-]{36}\.(jpg|png|webp|gif)$/i.test(storageKey)) {
+    return res.status(404).json({ error: "Không tìm thấy ảnh nền của dự án." });
+  }
+  const extension = storageKey.slice(storageKey.lastIndexOf(".") + 1);
+  const mimeType = [...storyVideoBackgroundContentTypes.entries()].find(
+    ([, supportedExtension]) => supportedExtension === extension,
+  )?.[0];
+  if (!mimeType) {
+    return res.status(404).json({ error: "Không tìm thấy ảnh nền của dự án." });
+  }
+  const filePath = path.join(STORIES_DIR, story.id, storageKey);
+  if (!fs.existsSync(filePath)) {
+    return res.status(404).json({ error: "Không tìm thấy tệp ảnh nền." });
+  }
+  res.type(mimeType);
+  res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+  return res.sendFile(filePath);
+  },
+);
+
+app.put(
+  "/api/stories/:storyId/video-background",
+  express.raw({
+    type: [...storyVideoBackgroundContentTypes.keys()],
+    limit: "30mb",
+  }),
+  (req: Request, res: Response) => {
+    const story = storyJobs.get(req.params.storyId);
+    if (!story) {
+      return res.status(404).json({ error: "Không tìm thấy dự án." });
+    }
+    const mimeType = String(req.headers["content-type"] ?? "").split(";")[0];
+    if (!storyVideoBackgroundContentTypes.has(mimeType)) {
+      return res.status(415).json({ error: "Định dạng ảnh nền không hỗ trợ." });
+    }
+    if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
+      return res.status(400).json({ error: "Tệp ảnh nền trống hoặc không hợp lệ." });
+    }
+
+    const encodedName = req.get("X-File-Name") ?? "";
+    let name = "background";
+    try {
+      name = decodeURIComponent(encodedName) || name;
+    } catch {
+      return res.status(400).json({ error: "Tên ảnh nền không hợp lệ." });
+    }
+    name = path.basename(name).slice(0, 255) || "background";
+
+    const extension = storyVideoBackgroundContentTypes.get(mimeType);
+    if (!extension) {
+      return res.status(415).json({ error: "Định dạng ảnh nền không hỗ trợ." });
+    }
+    const storageKey = `${randomUUID()}.${extension}`;
+    const storyDirectory = path.join(STORIES_DIR, story.id);
+    fs.mkdirSync(storyDirectory, { recursive: true });
+    const filePath = path.join(storyDirectory, storageKey);
+    fs.writeFileSync(filePath, req.body);
+
+    return res.json({
+      backgroundImage: {
+        name,
+        url: `/api/stories/${story.id}/video-background/${storageKey}`,
+        mimeType,
+        storageKey,
+      },
+    });
+  },
+);
+
 app.get("/api/stories", (req: Request, res: Response) => {
-  const list = Array.from(storyJobs.values()).map((s) => ({
-    id: s.id,
-    title: s.title,
-    charactersCount: s.characters.length,
-    paragraphsCount: s.paragraphs.length,
-    gapMs: s.gapMs,
-    status: s.status,
-    masterAudio: s.masterAudio,
-    updatedAt: s.updatedAt,
-  }));
+  const list = Array.from(storyJobs.values()).map((s) => {
+    const backgroundStorageKey =
+      s.videoEditorSettings?.backgroundImage?.storageKey;
+    return {
+      id: s.id,
+      title: s.title,
+      charactersCount: s.characters.length,
+      paragraphsCount: s.paragraphs.length,
+      gapMs: s.gapMs,
+      status: s.status,
+      masterAudio: s.masterAudio,
+      backgroundImageUrl: backgroundStorageKey
+        ? `/api/stories/${encodeURIComponent(s.id)}/video-background/${encodeURIComponent(backgroundStorageKey)}`
+        : null,
+      updatedAt: s.updatedAt,
+    };
+  });
   res.json({ stories: list });
 });
 
@@ -3936,16 +4399,34 @@ app.post("/api/stories", (req: Request, res: Response) => {
 app.put("/api/stories/:storyId", (req: Request, res: Response) => {
   const story = storyJobs.get(req.params.storyId);
   if (!story) return res.status(404).json({ error: "Không tìm thấy truyện." });
+  const previousBackground = story.videoEditorSettings?.backgroundImage;
   const {
     title,
     characters,
     paragraphs,
     timelineCues,
     musicTracks,
+    videoEditorSettings,
     gapMs,
     outputFormat,
     rawContent,
   } = req.body;
+  if (
+    videoEditorSettings !== undefined &&
+    !isStoryVideoEditorSettings(videoEditorSettings, story.id)
+  ) {
+    return res
+      .status(400)
+      .json({ error: "Cài đặt preview video không hợp lệ." });
+  }
+  const timelineDataChanged =
+    (paragraphs !== undefined &&
+      JSON.stringify(paragraphs) !== JSON.stringify(story.paragraphs)) ||
+    (timelineCues !== undefined &&
+      JSON.stringify(timelineCues) !==
+        JSON.stringify(story.timelineCues ?? [])) ||
+    (musicTracks !== undefined &&
+      JSON.stringify(musicTracks) !== JSON.stringify(story.musicTracks ?? []));
   if (title !== undefined) story.title = title;
   if (rawContent !== undefined) story.rawContent = rawContent;
   if (characters !== undefined) story.characters = characters;
@@ -4059,17 +4540,26 @@ app.put("/api/stories/:storyId", (req: Request, res: Response) => {
     }
     story.musicTracks = musicTracks;
   }
+  if (videoEditorSettings !== undefined) {
+    story.videoEditorSettings = videoEditorSettings;
+  }
   if (gapMs !== undefined) story.gapMs = Number(gapMs);
   if (outputFormat !== undefined) story.outputFormat = outputFormat;
-  if (
-    paragraphs !== undefined ||
-    timelineCues !== undefined ||
-    musicTracks !== undefined
-  ) {
-    clearTimelineMasterAudio(story);
-  }
+  if (timelineDataChanged) clearTimelineMasterAudio(story);
   story.updatedAt = new Date().toISOString();
-  saveStoryToDisk(story);
+  const saved = saveStoryToDisk(story);
+  const nextBackground = story.videoEditorSettings?.backgroundImage;
+  if (
+    saved &&
+    previousBackground &&
+    previousBackground.storageKey !== nextBackground?.storageKey &&
+    /^[0-9a-f-]{36}\.(jpg|png|webp|gif)$/i.test(previousBackground.storageKey)
+  ) {
+    fs.rmSync(
+      path.join(STORIES_DIR, story.id, previousBackground.storageKey),
+      { force: true },
+    );
+  }
   res.json(story);
 });
 
@@ -4441,10 +4931,26 @@ app.get("/api/stories/:storyId/master-audio", (req: Request, res: Response) => {
 app.post(
   "/api/stories/:storyId/timeline-master-audio",
   async (req: Request, res: Response) => {
+    const abortController = new AbortController();
+    res.once("close", () => {
+      if (!res.writableEnded) abortController.abort();
+    });
     const story = storyJobs.get(req.params.storyId);
     if (!story) {
       return res.status(404).json({ error: "Không tìm thấy truyện." });
     }
+    if (activeTimelineMasterAudioRenders.has(story.id)) {
+      return res.status(409).json({
+        error: "Master Audio của dự án đang được tạo.",
+      });
+    }
+    activeTimelineMasterAudioRenders.add(story.id);
+    res.once("finish", () =>
+      activeTimelineMasterAudioRenders.delete(story.id),
+    );
+    res.once("close", () =>
+      activeTimelineMasterAudioRenders.delete(story.id),
+    );
 
     const timelineCues = story.timelineCues ?? [];
     const musicClips = (story.musicTracks ?? []).flatMap(
@@ -4624,6 +5130,7 @@ app.post(
         sources,
         duration,
         outputPath,
+        abortController.signal,
       );
       const cacheKey = Date.now();
       story.timelineMasterAudio = {
@@ -4641,6 +5148,7 @@ app.post(
         timelineMasterAudio: story.timelineMasterAudio,
       });
     } catch (error: unknown) {
+      if (abortController.signal.aborted) return;
       const message =
         error instanceof Error ? error.message : "Không thể tạo master audio.";
       console.error(
@@ -4648,6 +5156,8 @@ app.post(
         error,
       );
       return res.status(500).json({ error: message });
+    } finally {
+      activeTimelineMasterAudioRenders.delete(story.id);
     }
   },
 );
@@ -4948,6 +5458,441 @@ app.get(
       );
     }
     res.send(srtContent);
+  },
+);
+
+// -------------------------------------------------------------
+// STORY EDITOR MEDIA EXPORT
+// -------------------------------------------------------------
+function sanitizeStoryEditorExportName(value: unknown) {
+  const safeName = String(value ?? "")
+    .normalize("NFKC")
+    .replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_")
+    .replace(/[. ]+$/g, "")
+    .trim()
+    .slice(0, 120);
+  return safeName || "story-export";
+}
+
+function getPublicStoryEditorExportJob(job: StoryEditorExportJob) {
+  return {
+    id: job.id,
+    kind: job.kind,
+    status: job.status,
+    progress: job.progress,
+    encodedSeconds: job.encodedSeconds,
+    message: job.message,
+    encoder: job.encoder,
+    filename: job.filename,
+    error: job.error,
+    fileSizeBytes: job.fileSizeBytes,
+    createdAt: job.createdAt,
+  };
+}
+
+app.post(
+  "/api/stories/:storyId/editor-export/audio",
+  async (req: Request, res: Response) => {
+    const story = storyJobs.get(req.params.storyId);
+    if (!story) {
+      return res.status(404).json({ error: "Không tìm thấy dự án." });
+    }
+    const format = req.body?.format;
+    if (format !== "mp3" && format !== "wav") {
+      return res.status(400).json({ error: "Định dạng audio không hợp lệ." });
+    }
+    const sourcePath = getTimelineMasterAudioPath(story.id);
+    if (!story.timelineMasterAudio || !fs.existsSync(sourcePath)) {
+      return res.status(409).json({
+        error: "Hãy tạo Master Audio cho timeline trước khi xuất.",
+      });
+    }
+    if (format === "wav" && !(await checkFfmpegAvailable())) {
+      return res.status(500).json({ error: "Máy chủ chưa cài đặt FFmpeg." });
+    }
+
+    const filename = `${sanitizeStoryEditorExportName(req.body?.filename)}.${format}`;
+    const exportDirectory = path.join(STORIES_DIR, story.id, "editor_exports");
+    fs.mkdirSync(exportDirectory, { recursive: true });
+    const jobId = randomUUID();
+    const outputPath = path.join(exportDirectory, `${jobId}.${format}`);
+    const job = startStoryEditorAudioExport({
+      jobId,
+      storyId: story.id,
+      sourcePath,
+      outputPath,
+      filename,
+      duration: story.timelineMasterAudio.duration,
+      format: format as StoryEditorAudioFormat,
+      ffmpegPath: resolveFfmpegPath(),
+    });
+
+    return res.status(202).json({
+      success: true,
+      job: getPublicStoryEditorExportJob(job),
+    });
+  },
+);
+
+app.post(
+  "/api/stories/:storyId/editor-export/video-frames",
+  async (req: Request, res: Response) => {
+    const story = storyJobs.get(req.params.storyId);
+    if (!story) {
+      return res.status(404).json({ error: "Không tìm thấy dự án." });
+    }
+    const masterAudioPath = getTimelineMasterAudioPath(story.id);
+    if (!story.timelineMasterAudio || !fs.existsSync(masterAudioPath)) {
+      return res.status(409).json({
+        error: "Hãy tạo Master Audio cho timeline trước khi xuất.",
+      });
+    }
+    const resolution = String(req.body?.resolution ?? "");
+    const ratio = String(req.body?.ratio ?? "");
+    const dimensions: Record<string, [number, number]> = {
+      "720p": [1280, 720],
+      "1080p": [1920, 1080],
+      "2k": [2560, 1440],
+      "4k": [3840, 2160],
+    };
+    const baseDimensions = dimensions[resolution];
+    if (!baseDimensions || (ratio !== "16:9" && ratio !== "9:16")) {
+      return res.status(400).json({ error: "Chất lượng video không hợp lệ." });
+    }
+    const duration = story.timelineMasterAudio.duration;
+    if (!Number.isFinite(duration) || duration <= 0 || duration > 86400) {
+      return res.status(400).json({ error: "Thời lượng video không hợp lệ." });
+    }
+    const frameFormat = req.body?.frameFormat;
+    if (frameFormat !== "ivf" && frameFormat !== "mjpeg") {
+      return res.status(400).json({ error: "Định dạng khung hình không hợp lệ." });
+    }
+    if (!(await checkFfmpegAvailable())) {
+      return res.status(500).json({ error: "Máy chủ chưa cài đặt FFmpeg." });
+    }
+    let useGpu: boolean;
+    try {
+      useGpu = shouldUseGpu();
+    } catch (error) {
+      return res.status(500).json({
+        error:
+          error instanceof Error
+            ? error.message
+            : "Không đọc được cấu hình GPU.",
+      });
+    }
+
+    const [baseWidth, baseHeight] = baseDimensions;
+    const [width, height] =
+      ratio === "16:9"
+        ? [baseWidth, baseHeight]
+        : [baseHeight, baseWidth];
+    const jobId = randomUUID();
+    const filename = `${sanitizeStoryEditorExportName(req.body?.filename)}.mp4`;
+    const exportDirectory = path.join(STORIES_DIR, story.id, "editor_exports");
+    fs.mkdirSync(exportDirectory, { recursive: true });
+    const outputPath = path.join(exportDirectory, `${jobId}.mp4`);
+    const framePath = path.join(
+      exportDirectory,
+      `${jobId}.${frameFormat === "ivf" ? "ivf" : "mjpg"}`,
+    );
+    try {
+      const job = await createStoryEditorFrameUpload({
+        jobId,
+        storyId: story.id,
+        sourcePath: framePath,
+        audioPath: masterAudioPath,
+        frameFormat,
+        outputPath,
+        filename,
+        duration,
+        width,
+        height,
+        frameRate: 30,
+        frameCount: Math.ceil(duration * 30),
+        useGpu,
+        ffmpegPath: resolveFfmpegPath(),
+      });
+      return res.status(201).json({
+        success: true,
+        job: getPublicStoryEditorExportJob(job),
+      });
+    } catch (error) {
+      return res.status(500).json({
+        error:
+          error instanceof Error
+            ? error.message
+            : "Không thể khởi tạo tác vụ xuất video.",
+      });
+    }
+  },
+);
+
+app.post(
+  "/api/stories/:storyId/editor-export/video-frames/:jobId/chunk",
+  express.raw({ type: "application/octet-stream", limit: "128mb" }),
+  async (req: Request, res: Response) => {
+    const job = storyEditorExportJobs.get(req.params.jobId);
+    if (!job || job.storyId !== req.params.storyId || job.status !== "processing") {
+      return res.status(404).json({ error: "Không tìm thấy phiên tải khung hình." });
+    }
+    if (!Buffer.isBuffer(req.body)) {
+      return res.status(400).json({ error: "Dữ liệu khung hình không hợp lệ." });
+    }
+    try {
+      await appendStoryEditorFrameChunk(job.id, req.body);
+      return res.status(204).end();
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : "Không thể ghi khung hình.";
+      return res.status(message.includes("8 GB") ? 413 : 400).json({
+        error: message,
+      });
+    }
+  },
+);
+
+app.post(
+  "/api/stories/:storyId/editor-export/video-frames/:jobId/finish",
+  async (req: Request, res: Response) => {
+    const job = storyEditorExportJobs.get(req.params.jobId);
+    if (!job || job.storyId !== req.params.storyId || job.status !== "processing") {
+      return res.status(404).json({ error: "Không tìm thấy tác vụ xuất video." });
+    }
+    try {
+      const finishedJob = await finishStoryEditorFrameUpload(job.id);
+      return res.status(202).json({
+        success: true,
+        job: getPublicStoryEditorExportJob(finishedJob),
+      });
+    } catch (error) {
+      return res.status(400).json({
+        error:
+          error instanceof Error
+            ? error.message
+            : "Không thể hoàn tất dữ liệu khung hình.",
+      });
+    }
+  },
+);
+
+app.post(
+  "/api/stories/:storyId/editor-export/cancel/:jobId",
+  async (req: Request, res: Response) => {
+    const job = storyEditorExportJobs.get(req.params.jobId);
+    if (!job || job.storyId !== req.params.storyId) {
+      return res.status(404).json({ error: "Không tìm thấy tác vụ xuất." });
+    }
+    try {
+      await cancelStoryEditorExport(job.id);
+      return res.status(204).end();
+    } catch (error) {
+      return res.status(500).json({
+        error:
+          error instanceof Error
+            ? error.message
+            : "Không thể dừng tác vụ xuất.",
+      });
+    }
+  },
+);
+
+app.delete(
+  "/api/stories/:storyId/editor-exports",
+  async (req: Request, res: Response) => {
+    const story = storyJobs.get(req.params.storyId);
+    if (!story) {
+      return res.status(404).json({ error: "Không tìm thấy dự án." });
+    }
+    if (activeTimelineMasterAudioRenders.has(story.id)) {
+      return res.status(409).json({
+        error: "Hãy đợi Master Audio tạo xong trước khi dọn tệp export.",
+      });
+    }
+
+    try {
+      const exportDirectory = path.join(
+        STORIES_DIR,
+        story.id,
+        "editor_exports",
+      );
+      const cleared = await clearStoryEditorExports(
+        story.id,
+        exportDirectory,
+      );
+      if (!cleared) {
+        return res.status(409).json({
+          error: "Hãy đợi tác vụ xuất hiện tại hoàn tất trước khi dọn tệp.",
+        });
+      }
+
+      clearTimelineMasterAudio(story);
+      story.updatedAt = new Date().toISOString();
+      if (!saveStoryToDisk(story)) {
+        return res.status(500).json({
+          error: "Đã dọn tệp nhưng không thể lưu trạng thái dự án.",
+        });
+      }
+      broadcastStoryEvent(story.id, "story_state", story);
+      return res.json({ success: true });
+    } catch (error) {
+      return res.status(500).json({
+        error:
+          error instanceof Error
+            ? error.message
+            : "Không thể dọn các tệp export.",
+      });
+    }
+  },
+);
+
+app.post(
+  "/api/stories/:storyId/editor-export/video",
+  (req: Request, res: Response, next) => {
+    storyEditorExportUpload.single("video")(req, res, (error) => {
+      if (!error) {
+        next();
+        return;
+      }
+      const isFileTooLarge =
+        error instanceof multer.MulterError && error.code === "LIMIT_FILE_SIZE";
+      return res.status(isFileTooLarge ? 413 : 400).json({
+        error: isFileTooLarge
+          ? "Tệp video vượt quá giới hạn 8 GB."
+          : error.message || "Không thể nhận tệp video.",
+      });
+    });
+  },
+  async (req: Request, res: Response) => {
+    const story = storyJobs.get(req.params.storyId);
+    const uploadedFile = req.file;
+    if (!story) {
+      if (uploadedFile) void fs.promises.rm(uploadedFile.path, { force: true });
+      return res.status(404).json({ error: "Không tìm thấy dự án." });
+    }
+    if (!uploadedFile || uploadedFile.size === 0) {
+      if (uploadedFile) void fs.promises.rm(uploadedFile.path, { force: true });
+      return res.status(400).json({ error: "Tệp video trống hoặc không hợp lệ." });
+    }
+    const header = Buffer.alloc(4);
+    let fileDescriptor: number | null = null;
+    let isWebm = false;
+    try {
+      fileDescriptor = fs.openSync(uploadedFile.path, "r");
+      isWebm =
+        fs.readSync(fileDescriptor, header, 0, header.length, 0) ===
+          header.length &&
+        header.equals(Buffer.from([0x1a, 0x45, 0xdf, 0xa3]));
+    } catch (error) {
+      void fs.promises.rm(uploadedFile.path, { force: true });
+      return res.status(500).json({
+        error:
+          error instanceof Error
+            ? `Không thể kiểm tra video tải lên: ${error.message}`
+            : "Không thể kiểm tra video tải lên.",
+      });
+    } finally {
+      if (fileDescriptor !== null) fs.closeSync(fileDescriptor);
+    }
+    if (!isWebm) {
+      void fs.promises.rm(uploadedFile.path, { force: true });
+      return res.status(415).json({
+        error: "Dữ liệu video tải lên không phải định dạng WebM hợp lệ.",
+      });
+    }
+
+    const resolution = String(req.body?.resolution ?? "");
+    const ratio = String(req.body?.ratio ?? "");
+    const dimensions: Record<string, [number, number]> = {
+      "720p": [1280, 720],
+      "1080p": [1920, 1080],
+      "2k": [2560, 1440],
+      "4k": [3840, 2160],
+    };
+    const baseDimensions = dimensions[resolution];
+    if (!baseDimensions || (ratio !== "16:9" && ratio !== "9:16")) {
+      void fs.promises.rm(uploadedFile.path, { force: true });
+      return res.status(400).json({ error: "Chất lượng video không hợp lệ." });
+    }
+
+    const duration = Number(req.body?.duration);
+    if (!Number.isFinite(duration) || duration <= 0 || duration > 86400) {
+      void fs.promises.rm(uploadedFile.path, { force: true });
+      return res.status(400).json({ error: "Thời lượng video không hợp lệ." });
+    }
+    if (!(await checkFfmpegAvailable())) {
+      void fs.promises.rm(uploadedFile.path, { force: true });
+      return res.status(500).json({ error: "Máy chủ chưa cài đặt FFmpeg." });
+    }
+    let useGpu: boolean;
+    try {
+      useGpu = shouldUseGpu();
+    } catch (error) {
+      void fs.promises.rm(uploadedFile.path, { force: true });
+      return res.status(500).json({
+        error:
+          error instanceof Error
+            ? error.message
+            : "Không đọc được cấu hình GPU.",
+      });
+    }
+
+    const [width, height] =
+      ratio === "16:9"
+        ? baseDimensions
+        : [baseDimensions[1], baseDimensions[0]];
+    const filename = `${sanitizeStoryEditorExportName(req.body?.filename)}.mp4`;
+    const exportDirectory = path.join(STORIES_DIR, story.id, "editor_exports");
+    fs.mkdirSync(exportDirectory, { recursive: true });
+    const jobId = randomUUID();
+    const outputPath = path.join(exportDirectory, `${jobId}.mp4`);
+    const job = startStoryEditorVideoExport({
+      jobId,
+      storyId: story.id,
+      sourcePath: uploadedFile.path,
+      outputPath,
+      filename,
+      duration,
+      width,
+      height,
+      useGpu,
+      ffmpegPath: resolveFfmpegPath(),
+    });
+
+    return res.status(202).json({
+      success: true,
+      job: getPublicStoryEditorExportJob(job),
+    });
+  },
+);
+
+app.get(
+  "/api/stories/:storyId/editor-export/progress/:jobId",
+  (req: Request, res: Response) => {
+    const job = storyEditorExportJobs.get(req.params.jobId);
+    if (!job || job.storyId !== req.params.storyId) {
+      return res.status(404).json({ error: "Không tìm thấy tiến trình xuất." });
+    }
+    return res.json({
+      success: true,
+      job: getPublicStoryEditorExportJob(job),
+    });
+  },
+);
+
+app.get(
+  "/api/stories/:storyId/editor-export/download/:jobId",
+  (req: Request, res: Response) => {
+    const job = storyEditorExportJobs.get(req.params.jobId);
+    if (
+      !job ||
+      job.storyId !== req.params.storyId ||
+      job.status !== "completed" ||
+      !fs.existsSync(job.outputPath)
+    ) {
+      return res.status(404).send("Tệp xuất chưa sẵn sàng hoặc không tồn tại.");
+    }
+    return res.download(job.outputPath, job.filename);
   },
 );
 
@@ -6395,6 +7340,7 @@ type TextToSpeechDatasetJobOptions = {
   clipNumberOffset: number;
   batchMode: boolean;
   batchSize: number;
+  shutdownOnComplete: boolean;
 };
 
 type PreparedDatasetClip = {
@@ -6491,6 +7437,7 @@ async function runBatchedTextToSpeechDatasetJob(
   tempDir: string,
 ): Promise<GeneratedTtsDatasetClip[]> {
   const generatedClips: GeneratedTtsDatasetClip[] = [];
+  let checkpointedClipCount = 0;
   const stageCount =
     2 + Number(options.clean) + Number(Boolean(options.voiceRecipe));
   const ffmpegPath = resolveFfmpegPath();
@@ -6550,6 +7497,55 @@ async function runBatchedTextToSpeechDatasetJob(
     job.completedClips = generatedClips.length;
     completedWork += 1;
     updateProgress();
+  };
+  const saveBatchCheckpoint = (batchNumber: number, totalBatches: number) => {
+    const newClips = generatedClips.slice(checkpointedClipCount);
+    if (newClips.length === 0) return;
+
+    job.message = `Đang lưu ${newClips.length} câu đã hoàn thành sau Batch ${batchNumber}/${totalBatches}...`;
+    job.updatedAt = Date.now();
+    const previousDatasetId = options.replaceDatasetId;
+    const dataset =
+      previousDatasetId && checkpointedClipCount === 0
+        ? replaceDatasetWithGeneratedTts(
+            previousDatasetId,
+            options.voiceName,
+            newClips,
+            options.ttsSettings,
+            options.sourceTextSegments,
+          )
+        : previousDatasetId
+          ? appendGeneratedTtsDataset(
+              previousDatasetId,
+              newClips,
+              options.ttsSettings,
+              options.sourceTextSegments,
+            )
+          : saveGeneratedTtsDataset(
+              options.voiceName,
+              newClips,
+              options.ttsSettings,
+              options.sourceTextSegments,
+            );
+
+    if (
+      previousDatasetId &&
+      previousDatasetId !== dataset.id &&
+      activeDatasetExtensionJobs.get(previousDatasetId) === job.id
+    ) {
+      activeDatasetExtensionJobs.delete(previousDatasetId);
+    }
+    options.replaceDatasetId = dataset.id;
+    activeDatasetExtensionJobs.set(dataset.id, job.id);
+    job.dataset = {
+      id: dataset.id,
+      voiceName: dataset.voiceName,
+      totalClips: dataset.totalClips,
+      totalDurationSec: dataset.totalDurationSec,
+    };
+    checkpointedClipCount = generatedClips.length;
+    job.message = `Đã lưu ${dataset.totalClips} câu sau Batch ${batchNumber}/${totalBatches}.`;
+    job.updatedAt = Date.now();
   };
 
   try {
@@ -6743,6 +7739,7 @@ async function runBatchedTextToSpeechDatasetJob(
         }
       }
 
+      saveBatchCheckpoint(batchNumber, totalBatches);
       if (job.stopRequested) break;
     }
   } catch (error) {
@@ -6937,23 +7934,31 @@ function startTextToSpeechDatasetJob(
       }
 
       job.message = options.replaceDatasetId
-        ? "Đang đóng gói và thay dataset cũ..."
+        ? "Đang hoàn tất và đóng gói dataset..."
         : "Đang đóng gói dataset ZIP...";
       job.updatedAt = Date.now();
-      const dataset = options.replaceDatasetId
-        ? replaceDatasetWithGeneratedTts(
-            options.replaceDatasetId,
-            options.voiceName,
-            generatedClips,
-            options.ttsSettings,
-            options.sourceTextSegments,
-          )
-        : saveGeneratedTtsDataset(
-            options.voiceName,
-            generatedClips,
-            options.ttsSettings,
-            options.sourceTextSegments,
-          );
+      const dataset = job.dataset
+        ? getDataset(job.dataset.id)
+        : options.replaceDatasetId
+          ? replaceDatasetWithGeneratedTts(
+              options.replaceDatasetId,
+              options.voiceName,
+              generatedClips,
+              options.ttsSettings,
+              options.sourceTextSegments,
+            )
+          : saveGeneratedTtsDataset(
+              options.voiceName,
+              generatedClips,
+              options.ttsSettings,
+              options.sourceTextSegments,
+            );
+      if (!dataset) {
+        throw new Error("Dataset đã lưu không còn tồn tại để hoàn tất.");
+      }
+      if (options.batchMode) {
+        createDatasetZip(dataset.id);
+      }
       job.dataset = {
         id: dataset.id,
         voiceName: dataset.voiceName,
@@ -6968,6 +7973,22 @@ function startTextToSpeechDatasetJob(
       job.message = job.stopped
         ? `Đã dừng và lưu ${job.completedClips}/${job.totalClips} câu.`
         : "Dataset đã tạo xong.";
+      if (options.shutdownOnComplete && !job.stopped) {
+        try {
+          scheduleDatasetShutdown(job);
+          job.message = `Dataset đã tạo xong. PC sẽ tắt sau ${SHUTDOWN_DELAY_SECONDS} giây.`;
+        } catch (shutdownError) {
+          job.shutdownError =
+            shutdownError instanceof Error
+              ? shutdownError.message
+              : String(shutdownError);
+          job.message = "Dataset đã tạo xong nhưng không thể lên lịch tắt PC.";
+          console.error(
+            `[Dataset TTS] Could not schedule shutdown for job ${job.id}:`,
+            shutdownError,
+          );
+        }
+      }
     } catch (error) {
       job.status = "failed";
       job.segmentStatuses = job.segmentStatuses.map((status) =>
@@ -7069,7 +8090,13 @@ app.post("/api/dataset/tts", (req: Request, res: Response) => {
     replaceDatasetId,
     batchMode = false,
     batchSize = 5,
+    shutdownOnComplete = false,
   } = req.body || {};
+  if (typeof shutdownOnComplete !== "boolean") {
+    return res.status(400).json({
+      error: "Trường shutdownOnComplete phải có kiểu boolean.",
+    });
+  }
   if (typeof batchMode !== "boolean") {
     return res
       .status(400)
@@ -7213,6 +8240,18 @@ app.post("/api/dataset/tts", (req: Request, res: Response) => {
         "Hãy đợi các tác vụ dataset đang chạy kết thúc trước khi bật Batch.",
     });
   }
+  if (scheduledDatasetShutdownJobId) {
+    try {
+      cancelScheduledDatasetShutdown();
+    } catch (error) {
+      return res.status(409).json({
+        error:
+          error instanceof Error
+            ? `Không thể hủy lịch tắt máy trước khi bắt đầu job mới: ${error.message}`
+            : "Không thể hủy lịch tắt máy trước khi bắt đầu job mới.",
+      });
+    }
+  }
 
   const job = startTextToSpeechDatasetJob({
     segments: segments.map((segment: string) => segment.trim()),
@@ -7249,6 +8288,7 @@ app.post("/api/dataset/tts", (req: Request, res: Response) => {
     clipNumberOffset,
     batchMode,
     batchSize: batchMode ? batchSize : 5,
+    shutdownOnComplete,
   });
   res
     .status(202)
@@ -7323,6 +8363,38 @@ app.post("/api/dataset/tts/:jobId/stop", (req: Request, res: Response) => {
     job: getPublicTextToSpeechDatasetJob(job),
   });
 });
+
+app.post(
+  "/api/dataset/tts/:jobId/cancel-shutdown",
+  (req: Request, res: Response) => {
+    const job = textToSpeechDatasetJobs.get(req.params.jobId);
+    if (!job) {
+      return res
+        .status(404)
+        .json({ error: "Không tìm thấy tác vụ tạo dataset." });
+    }
+    if (
+      !job.shutdownScheduledAt ||
+      scheduledDatasetShutdownJobId !== job.id
+    ) {
+      return res.status(409).json({
+        error: "Tác vụ này không có lịch tắt máy đang chờ.",
+      });
+    }
+
+    try {
+      cancelScheduledDatasetShutdown();
+      res.json({ success: true, job: getPublicTextToSpeechDatasetJob(job) });
+    } catch (error) {
+      res.status(500).json({
+        error:
+          error instanceof Error
+            ? `Không thể hủy lịch tắt máy: ${error.message}`
+            : "Không thể hủy lịch tắt máy.",
+      });
+    }
+  },
+);
 
 app.post("/api/tts/download", async (req: Request, res: Response) => {
   try {
