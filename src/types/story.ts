@@ -73,6 +73,20 @@ export interface StoryProgress {
   currentParagraphIndex?: number;
 }
 
+export interface StoryChapter {
+  id: string;
+  number: number;
+  title: string;
+  rawContent?: string;
+  paragraphs: StoryParagraph[];
+  timelineCues?: StoryTimelineCue[];
+  musicTracks?: StoryMusicTrack[];
+  timelineMasterAudio?: StoryMasterAudio;
+  videoEditorSettings?: StoryVideoEditorSettings;
+  videoEditorProfiles?: StoryVideoEditorProfiles;
+  legacyAudio?: boolean;
+}
+
 export interface StoryLogEntry {
   timestamp: string;
   level: 'INFO' | 'SUCCESS' | 'WARNING' | 'ERROR';
@@ -218,8 +232,10 @@ export interface StoryVideoEffect {
   intensity: number;
 }
 
+export type StoryVideoEditorRatio = "16:9" | "9:16";
+
 export interface StoryVideoEditorSettings {
-  previewRatio: "16:9" | "9:16";
+  previewRatio: StoryVideoEditorRatio;
   layers: StoryVideoLayer[];
   backgroundScale: number;
   backgroundImage: StoryVideoBackgroundAsset | null;
@@ -227,15 +243,35 @@ export interface StoryVideoEditorSettings {
   videoEffects?: StoryVideoEffect[];
 }
 
+export type StoryVideoEditorProfile =
+  | {
+      mode: "local";
+      settings: StoryVideoEditorSettings;
+    }
+  | {
+      mode: "template";
+      textContent: Record<string, string>;
+    };
+
+export type StoryVideoEditorProfiles = Partial<
+  Record<StoryVideoEditorRatio, StoryVideoEditorProfile>
+>;
+
 export interface Story {
   id: string;
   title: string;
+  chapters?: StoryChapter[];
+  activeChapterId?: string;
   rawContent?: string;
   characters: StoryCharacter[];
   paragraphs: StoryParagraph[];
   timelineCues?: StoryTimelineCue[];
   musicTracks?: StoryMusicTrack[];
   videoEditorSettings?: StoryVideoEditorSettings;
+  videoEditorProfiles?: StoryVideoEditorProfiles;
+  videoEditorTemplates?: Partial<
+    Record<StoryVideoEditorRatio, StoryVideoEditorSettings>
+  >;
   timelineMasterAudio?: StoryMasterAudio;
   gapMs: number;
   outputFormat: 'mp3' | 'wav';

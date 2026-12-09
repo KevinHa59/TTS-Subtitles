@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import {
   Captions,
   ChevronDown,
   Clock3,
+  Copy,
   Download,
   FileVideo2,
   FolderOpen,
@@ -15,13 +16,17 @@ import {
   Upload,
   Video,
   Volume2,
+  Wrench,
   X,
 } from "lucide-react";
+import { applyCueGroupAction, type CueGroupAction } from "./subtitleOcrCueUtils";
 
 type SubtitleRegion = "lower" | "center" | "upper";
 type PreviewSubtitleMode = "none" | "original" | "vietnamese";
 type NormalizedCrop = { x: number; y: number; width: number; height: number };
 type CropDragState = { mode: "draw" | "move" | "resize"; startX: number; startY: number; crop: NormalizedCrop };
+type CueSelectionDrag = { pointerId: number; startX: number; startY: number; didDrag: boolean };
+type CueSelectionRect = { left: number; top: number; width: number; height: number };
 type VideoFrameElement = HTMLVideoElement & {
   requestVideoFrameCallback?: (callback: (_now: number, metadata: { mediaTime: number }) => void) => number;
   cancelVideoFrameCallback?: (callbackId: number) => void;
@@ -155,6 +160,11 @@ export default function SubtitleOcrView({ onOpenSetup }: { onOpenSetup: () => vo
   const folderInputRef = useRef<HTMLInputElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const previewRef = useRef<HTMLDivElement>(null);
+  const subtitleListRef = useRef<HTMLDivElement>(null);
+  const cueRowsRef = useRef(new Map<number, HTMLTableRowElement>());
+  const cueSelectionDragRef = useRef<CueSelectionDrag | null>(null);
+  const suppressCueClickRef = useRef(false);
+  const cueContextMenuRef = useRef<HTMLDivElement>(null);
   const cropDragRef = useRef<CropDragState | null>(null);
   const [videoFile, setVideoFile] = useState<File | null>(null);
   const [batchVideos, setBatchVideos] = useState<BatchVideo[]>([]);
@@ -202,6 +212,13 @@ export default function SubtitleOcrView({ onOpenSetup }: { onOpenSetup: () => vo
   const [parallelVideos, setParallelVideos] = useState(1);
   const [cpuThreads, setCpuThreads] = useState(8);
   const [downloadAllMessage, setDownloadAllMessage] = useState("");
+  const [rawSrtDialogOpen, setRawSrtDialogOpen] = useState(false);
+  const [selectedRawSrtVideoIds, setSelectedRawSrtVideoIds] = useState<Set<string>>(new Set());
+  const [rawSrtActionMessage, setRawSrtActionMessage] = useState("");
+  const [selectedCueIndices, setSelectedCueIndices] = useState<Set<number>>(new Set());
+  const [cueSelectionRect, setCueSelectionRect] = useState<CueSelectionRect | null>(null);
+  const [cueContextMenu, setCueContextMenu] = useState<{ x: number; y: number } | null>(null);
+  const [mergeSubmenuOpen, setMergeSubmenuOpen] = useState(false);
   const batchCancelRef = useRef(false);
   const currentOcrJobIdsRef = useRef(new Set<string>());
 
@@ -316,6 +333,9 @@ export default function SubtitleOcrView({ onOpenSetup }: { onOpenSetup: () => vo
   }, [videoUrl]);
 
   const selectPreviewVideo = (file: File, job?: OcrJob) => {
+    setSelectedCueIndices(new Set());
+    setCueSelectionRect(null);
+    setCueContextMenu(null);
     setVideoFile(file);
     setVideoUrl(URL.createObjectURL(file));
     setVideoSize({ width: 0, height: 0 });
@@ -656,30 +676,233 @@ export default function SubtitleOcrView({ onOpenSetup }: { onOpenSetup: () => vo
   };
 
   const previewOcrJob = batchVideos.find((item) => item.file === videoFile)?.job || (batchVideos.length === 0 ? ocrJob : null);
+  useEffect(() => {
+    const onPointerMove = (event: PointerEvent) => {
+      const drag = cueSelectionDragRef.current;
+      const container = subtitleListRef.current;
+      if (!drag || drag.pointerId !== event.pointerId || !container) return;
+
+      const distance = Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY);
+      if (!drag.didDrag && distance < 4) return;
+      drag.didDrag = true;
+      event.preventDefault();
+
+      const left = Math.min(drag.startX, event.clientX);
+      const right = Math.max(drag.startX, event.clientX);
+      const top = Math.min(drag.startY, event.clientY);
+      const bottom = Math.max(drag.startY, event.clientY);
+      const containerRect = container.getBoundingClientRect();
+      setCueSelectionRect({
+        left: left - containerRect.left + container.scrollLeft,
+        top: top - containerRect.top + container.scrollTop,
+        width: right - left,
+        height: bottom - top,
+      });
+
+      const nextSelectedIndices = new Set<number>();
+      cueRowsRef.current.forEach((row, index) => {
+        const rowRect = row.getBoundingClientRect();
+        if (rowRect.right >= left && rowRect.left <= right && rowRect.bottom >= top && rowRect.top <= bottom) {
+          nextSelectedIndices.add(index);
+        }
+      });
+      setSelectedCueIndices(nextSelectedIndices);
+    };
+
+    const onPointerUp = (event: PointerEvent) => {
+      const drag = cueSelectionDragRef.current;
+      if (!drag || drag.pointerId !== event.pointerId) return;
+      cueSelectionDragRef.current = null;
+      setCueSelectionRect(null);
+      if (drag.didDrag) {
+        suppressCueClickRef.current = true;
+        window.setTimeout(() => {
+          suppressCueClickRef.current = false;
+        }, 0);
+      }
+    };
+
+    window.addEventListener("pointermove", onPointerMove);
+    window.addEventListener("pointerup", onPointerUp);
+    window.addEventListener("pointercancel", onPointerUp);
+    return () => {
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", onPointerUp);
+      window.removeEventListener("pointercancel", onPointerUp);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!cueContextMenu) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (!cueContextMenuRef.current?.contains(event.target as Node)) setCueContextMenu(null);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setCueContextMenu(null);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [cueContextMenu]);
+
+  const onCueListPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (
+      event.button !== 0 ||
+      previewOcrJob?.status !== "completed" ||
+      (event.target instanceof HTMLElement && event.target.closest("textarea, button, input, select"))
+    ) return;
+    cueSelectionDragRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      didDrag: false,
+    };
+    setCueContextMenu(null);
+    setMergeSubmenuOpen(false);
+  };
+
+  const onCueClick = (event: ReactMouseEvent<HTMLTableRowElement>, cue: OcrCue, index: number) => {
+    if (suppressCueClickRef.current) {
+      event.preventDefault();
+      event.stopPropagation();
+      suppressCueClickRef.current = false;
+      return;
+    }
+    setSelectedCueIndices((current) => current.has(index) ? current : new Set([index]));
+    seekToCue(cue);
+  };
+
+  const onCueContextMenu = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (previewOcrJob?.status !== "completed") return;
+    if (event.target instanceof HTMLElement && event.target.closest("textarea, button, input, select")) return;
+    const row = event.target instanceof HTMLElement
+      ? event.target.closest<HTMLTableRowElement>("[data-cue-index]")
+      : null;
+    const rowIndex = row ? Number(row.dataset.cueIndex) : null;
+    const hasClickedRow = rowIndex !== null && Number.isInteger(rowIndex);
+
+    event.preventDefault();
+    if (hasClickedRow && !selectedCueIndices.has(rowIndex)) {
+      setSelectedCueIndices(new Set([rowIndex]));
+    } else if (!hasClickedRow && !selectedCueIndices.size) {
+      setCueContextMenu(null);
+      return;
+    }
+
+    setMergeSubmenuOpen(false);
+    setCueContextMenu({
+      x: Math.max(8, Math.min(event.clientX, window.innerWidth - 180)),
+      y: Math.max(8, Math.min(event.clientY, window.innerHeight - 150)),
+    });
+  };
+
+  const performCueGroupAction = (action: CueGroupAction, preferredIndex?: number) => {
+    if (!previewOcrJob || previewOcrJob.status !== "completed" || translationPending) return;
+    const indices = [...selectedCueIndices].sort((left, right) => left - right);
+    if (!indices.length || (action !== "delete" && indices.length < 2)) return;
+    const subtitles = applyCueGroupAction(previewOcrJob.subtitles, indices, action, preferredIndex);
+    const updatedJob = { ...previewOcrJob, subtitles };
+    setOcrJob((current) => current?.id === updatedJob.id ? updatedJob : current);
+    setBatchVideos((current) => current.map((item) =>
+      item.file === videoFile && item.job?.id === updatedJob.id
+        ? { ...item, job: updatedJob }
+        : item,
+    ));
+    setSelectedCueIndices(action === "delete" ? new Set() : new Set([indices[0]]));
+    setCueSelectionRect(null);
+    setCueContextMenu(null);
+    setMergeSubmenuOpen(false);
+  };
+
+  const selectedRawSrtVideos = batchVideos.filter((item) => selectedRawSrtVideoIds.has(item.id));
+  const completedRawSrtVideos = selectedRawSrtVideos.filter(
+    (item) => item.status === "completed" && item.job?.subtitles.length,
+  );
+  const rawSrtContent = completedRawSrtVideos
+    .map((item) => {
+      const content = makeSrtContent(item.job!.subtitles).replace(/^\uFEFF/, "").trimEnd();
+      const filename = `${item.file.name.replace(/\.[^.]+$/, "") || "subtitles"}.srt`;
+      return `${filename}\n\n${content}`;
+    })
+    .join("\n\n");
+  const allRawSrtVideosSelected =
+    batchVideos.length > 0 && batchVideos.every((item) => selectedRawSrtVideoIds.has(item.id));
+  const mergeSubmenuOpensLeft = cueContextMenu
+    ? cueContextMenu.x + 168 + 240 > window.innerWidth
+    : false;
+
+  const openRawSrtDialog = () => {
+    setSelectedRawSrtVideoIds(new Set(batchVideos.map((item) => item.id)));
+    setRawSrtActionMessage("");
+    setRawSrtDialogOpen(true);
+  };
+
+  const copyRawSrts = async () => {
+    if (!rawSrtContent) return;
+    try {
+      await navigator.clipboard.writeText(rawSrtContent);
+      setRawSrtActionMessage("Đã sao chép nội dung Raw SRTs.");
+    } catch (error) {
+      setRawSrtActionMessage(
+        `Không thể sao chép: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  };
+
+  const downloadRawSrts = () => {
+    if (!rawSrtContent) return;
+    const url = URL.createObjectURL(new Blob([rawSrtContent], { type: "text/plain;charset=utf-8" }));
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = "raw-srts.txt";
+    anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+    setRawSrtActionMessage("Đã tải raw-srts.txt.");
+  };
 
   return (
     <div className="w-full h-full flex flex-col gap-0 overflow-hidden">
-      <div className="h-10 sm:h-11 px-3 shrink-0 flex items-center justify-between border-b border-slate-800 bg-slate-900/90 rounded-none select-none">
-        <div className="flex items-center gap-2.5">
-          <div className="w-6 h-6 rounded-none bg-cyan-500/15 text-cyan-300 border border-cyan-500/25 flex items-center justify-center font-bold text-xs">
-            <Captions className="w-3.5 h-3.5" />
-          </div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-xs sm:text-sm font-bold text-white uppercase tracking-tight">Trích xuất phụ đề cứng (OCR)</h1>
-            <span className="text-[10px] text-slate-400 hidden sm:inline font-mono">
-              · Nhận diện chữ burn trong video & xuất SRT
-            </span>
-          </div>
+      <div className="h-10 sm:h-11 px-3 shrink-0 grid grid-cols-3 items-center border-b border-slate-800 bg-slate-900/90 rounded-none select-none">
+        <div className="flex min-w-0 items-center">
+          <details className="relative">
+            <summary className="flex cursor-pointer list-none items-center gap-1.5 border border-slate-700 bg-slate-950/70 px-2.5 py-1 text-xs font-semibold text-slate-200 transition-colors hover:border-cyan-500/50 hover:text-white [&::-webkit-details-marker]:hidden">
+              <Wrench className="h-3.5 w-3.5 text-cyan-300" />
+              <span>Tools</span>
+              <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
+            </summary>
+            <div className="absolute left-0 top-full z-30 mt-1 min-w-40 border border-slate-700 bg-slate-900 p-1 shadow-xl">
+              <button
+                type="button"
+                onClick={(event) => {
+                  event.currentTarget.closest("details")?.removeAttribute("open");
+                  openRawSrtDialog();
+                }}
+                className="flex w-full items-center gap-2 px-2.5 py-2 text-left text-xs font-medium text-slate-200 transition-colors hover:bg-slate-800 hover:text-white"
+              >
+                <FileVideo2 className="h-3.5 w-3.5 text-cyan-300" />
+                Raw SRTs
+              </button>
+            </div>
+          </details>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex min-w-0 items-center justify-center gap-2">
+          <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-none border border-cyan-500/25 bg-cyan-500/15 text-cyan-300">
+            <Captions className="h-3.5 w-3.5" />
+          </div>
+          <h1 className="truncate text-xs font-bold uppercase tracking-tight text-white sm:text-sm">Trích xuất phụ đề cứng (OCR)</h1>
+        </div>
+        <div className="flex min-w-0 items-center justify-end gap-2">
           <button type="button" onClick={onOpenSetup} className="inline-flex items-center gap-1.5 rounded-none border border-slate-700 bg-slate-900/80 px-2.5 py-1 text-xs font-semibold text-slate-200 transition-colors hover:border-cyan-500/50 hover:text-white cursor-pointer">
             <Settings2 className="h-3.5 w-3.5 text-cyan-300" />
-            <span>Model & Thư viện</span>
+            <span className="hidden sm:inline">Model & Thư viện</span>
             <span className={`h-1.5 w-1.5 rounded-none ${installStatus.status === "ready" ? "bg-emerald-400" : installStatus.status === "running" ? "animate-pulse bg-cyan-400" : "bg-amber-400"}`} />
           </button>
-          <div className="flex items-center gap-1.5 rounded-none border border-slate-800 bg-slate-950/80 px-2.5 py-1 text-xs text-slate-300">
+          <div className="hidden min-w-0 items-center gap-1.5 rounded-none border border-slate-800 bg-slate-950/80 px-2.5 py-1 text-xs text-slate-300 sm:flex">
             <span className={`h-1.5 w-1.5 rounded-none ${ocrJob?.status === "completed" ? "bg-emerald-400" : ocrJob?.status === "running" ? "animate-pulse bg-cyan-400" : ocrJob?.status === "error" ? "bg-rose-400" : "bg-slate-500"}`} />
-            <span className="truncate max-w-[200px] text-[11px]">{ocrJob?.message || "Chưa có phụ đề"}</span>
+            <span className="max-w-[200px] truncate text-[11px]">{ocrJob?.message || "Chưa có phụ đề"}</span>
           </div>
         </div>
       </div>
@@ -1080,7 +1303,12 @@ export default function SubtitleOcrView({ onOpenSetup }: { onOpenSetup: () => vo
               </div>
 
               {/* Subtitle table */}
-              <div className="flex-1 min-h-0 overflow-auto scrollbar-thin">
+              <div
+                ref={subtitleListRef}
+                onPointerDown={onCueListPointerDown}
+                onContextMenu={onCueContextMenu}
+                className={`relative flex-1 min-h-0 overflow-auto scrollbar-thin ${cueSelectionRect ? "select-none" : ""}`}
+              >
                 <table className="w-full min-w-[380px] border-collapse text-left text-xs">
                   <thead className="sticky top-0 z-10 bg-slate-900 border-b border-slate-800 text-[9px] uppercase tracking-wider text-slate-400">
                     <tr>
@@ -1095,8 +1323,13 @@ export default function SubtitleOcrView({ onOpenSetup }: { onOpenSetup: () => vo
                     {previewOcrJob?.subtitles.length ? previewOcrJob.subtitles.map((cue, index) => (
                       <tr
                         key={`${index}-${cue.startTime}`}
-                        onClick={() => seekToCue(cue)}
-                        className="cursor-pointer border-t border-slate-800/80 text-slate-300 transition-colors hover:bg-cyan-500/5"
+                        ref={(element) => {
+                          if (element) cueRowsRef.current.set(index, element);
+                          else cueRowsRef.current.delete(index);
+                        }}
+                        data-cue-index={index}
+                        onClick={(event) => onCueClick(event, cue, index)}
+                        className={`cursor-pointer border-t border-slate-800/80 text-slate-300 transition-colors hover:bg-cyan-500/5 ${selectedCueIndices.has(index) ? "bg-cyan-500/15" : ""}`}
                       >
                         <td className="px-2 py-1.5 font-mono text-[9px] text-slate-500">{index + 1}</td>
                         <td className="max-w-0 whitespace-pre-wrap px-2 py-1.5 text-[10px] text-slate-100">{cue.text}</td>
@@ -1132,7 +1365,98 @@ export default function SubtitleOcrView({ onOpenSetup }: { onOpenSetup: () => vo
                     )}
                   </tbody>
                 </table>
+                {cueSelectionRect && (
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute z-20 border border-cyan-300 bg-cyan-400/15"
+                    style={{
+                      left: cueSelectionRect.left,
+                      top: cueSelectionRect.top,
+                      width: cueSelectionRect.width,
+                      height: cueSelectionRect.height,
+                    }}
+                  />
+                )}
               </div>
+              {cueContextMenu && (
+                <div
+                  ref={cueContextMenuRef}
+                  role="menu"
+                  aria-label="Thao tác nhóm phụ đề"
+                  className="fixed z-[140] min-w-40 border border-slate-700 bg-slate-900 p-1 shadow-xl"
+                  style={{ left: cueContextMenu.x, top: cueContextMenu.y }}
+                >
+                  <div className="border-b border-slate-800 px-2.5 py-1.5 text-[10px] text-slate-400">
+                    {selectedCueIndices.size} câu đã chọn
+                  </div>
+                  <div className="relative">
+                    <button
+                      type="button"
+                      role="menuitem"
+                      aria-haspopup="menu"
+                      aria-expanded={mergeSubmenuOpen}
+                      disabled={selectedCueIndices.size < 2 || translationPending}
+                      onMouseEnter={() => setMergeSubmenuOpen(true)}
+                      onFocus={() => setMergeSubmenuOpen(true)}
+                      onClick={() => setMergeSubmenuOpen(true)}
+                      className="flex w-full items-center justify-between px-2.5 py-2 text-left text-xs text-slate-200 hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      <span>Merge</span>
+                      <span className="ml-4 text-slate-500">›</span>
+                    </button>
+                    {mergeSubmenuOpen && selectedCueIndices.size > 1 && (
+                      <div
+                        role="menu"
+                        aria-label="Chọn câu làm chuẩn cho Merge"
+                        className={`absolute top-0 z-10 max-h-[60vh] w-60 overflow-y-auto border border-slate-700 bg-slate-900 p-1 shadow-xl ${
+                          mergeSubmenuOpensLeft ? "right-full" : "left-full"
+                        }`}
+                      >
+                        {[...selectedCueIndices].sort((left, right) => left - right).map((index) => {
+                          const cue = previewOcrJob?.subtitles[index];
+                          if (!cue) return null;
+                          return (
+                            <button
+                              key={index}
+                              type="button"
+                              role="menuitem"
+                              title={cue.text}
+                              onClick={() => performCueGroupAction("merge", index)}
+                              className="block w-full border-b border-slate-800/70 px-2.5 py-2 text-left last:border-b-0 hover:bg-cyan-500/10"
+                            >
+                              <span className="flex items-start gap-2">
+                                <span className="shrink-0 font-mono text-[10px] text-cyan-300">{index + 1}.</span>
+                                <span className="line-clamp-2 min-w-0 text-[11px] leading-relaxed text-slate-100">{cue.text || "(Không có nội dung)"}</span>
+                              </span>
+                              <span className="mt-1 block pl-5 font-mono text-[9px] text-slate-500">
+                                {formatTime(cue.startTime)} – {formatTime(cue.endTime)}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={selectedCueIndices.size < 2 || translationPending}
+                    onClick={() => performCueGroupAction("join")}
+                    className="w-full px-2.5 py-2 text-left text-xs text-slate-200 hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    Join
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={translationPending}
+                    onClick={() => performCueGroupAction("delete")}
+                    className="w-full px-2.5 py-2 text-left text-xs text-rose-300 hover:bg-rose-500/10"
+                  >
+                    Delete
+                  </button>
+                </div>
+              )}
             </div>
           </div>
 
@@ -1219,6 +1543,157 @@ export default function SubtitleOcrView({ onOpenSetup }: { onOpenSetup: () => vo
                 <button type="button" disabled={translationStyleDraft.length > 4000} onClick={() => { setTranslationStyle(translationStyleDraft.trim()); setTranslationStyleDialogOpen(false); }} className="rounded-none bg-violet-500 px-4 py-2 text-xs font-bold text-white hover:bg-violet-400 disabled:opacity-40 cursor-pointer">Áp dụng</button>
               </div>
             </footer>
+          </section>
+        </div>
+      )}
+      {rawSrtDialogOpen && (
+        <div
+          className="fixed inset-0 z-[120] flex items-center justify-center bg-black/75 p-3 backdrop-blur-sm sm:p-5"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setRawSrtDialogOpen(false);
+          }}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="ocr-raw-srts-title"
+            className="flex max-h-[90vh] w-full max-w-6xl flex-col overflow-hidden border border-slate-700 bg-slate-900 text-slate-200 shadow-2xl"
+          >
+            <header className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-800 px-4 py-3 sm:px-5">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center border border-cyan-500/25 bg-cyan-500/10 text-cyan-300">
+                  <FileVideo2 className="h-4 w-4" />
+                </div>
+                <div className="min-w-0">
+                  <h2 id="ocr-raw-srts-title" className="text-sm font-bold text-white">Raw SRTs</h2>
+                  <p className="text-[10px] text-slate-400">Gộp nội dung SRT đã hoàn tất từ các video đã chọn.</p>
+                </div>
+              </div>
+              <div className="flex shrink-0 items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => void copyRawSrts()}
+                  disabled={!rawSrtContent}
+                  aria-label="Sao chép Raw SRTs"
+                  title="Sao chép nội dung"
+                  className="border border-slate-700 bg-slate-950/70 p-2 text-slate-300 transition-colors hover:border-cyan-500/50 hover:text-cyan-200 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <Copy className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={downloadRawSrts}
+                  disabled={!rawSrtContent}
+                  aria-label="Tải Raw SRTs dạng TXT"
+                  title="Tải file TXT"
+                  className="border border-slate-700 bg-slate-950/70 p-2 text-slate-300 transition-colors hover:border-cyan-500/50 hover:text-cyan-200 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <Download className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRawSrtDialogOpen(false)}
+                  aria-label="Đóng Raw SRTs"
+                  className="ml-1 p-2 text-slate-400 transition-colors hover:bg-slate-800 hover:text-white"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </header>
+            <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(120px,0.36fr)_minmax(0,0.64fr)] overflow-hidden md:grid-cols-[minmax(220px,0.34fr)_minmax(0,0.66fr)] md:grid-rows-1">
+              <aside className="flex min-h-0 flex-col border-b border-slate-800 bg-slate-950/50 md:border-b-0 md:border-r">
+                <div className="flex shrink-0 items-center gap-2 border-b border-slate-800 px-4 py-2.5">
+                  <input
+                    type="checkbox"
+                    checked={allRawSrtVideosSelected}
+                    ref={(element) => {
+                      if (element) {
+                        element.indeterminate =
+                          selectedRawSrtVideos.length > 0 &&
+                          selectedRawSrtVideos.length < batchVideos.length;
+                      }
+                    }}
+                    onChange={(event) => {
+                      setSelectedRawSrtVideoIds(
+                        event.target.checked
+                          ? new Set(batchVideos.map((item) => item.id))
+                          : new Set(),
+                      );
+                    }}
+                    disabled={!batchVideos.length}
+                    className="h-3.5 w-3.5 accent-cyan-400"
+                    aria-label="Chọn tất cả video"
+                  />
+                  <span className="text-[11px] font-semibold text-slate-200">Chọn tất cả</span>
+                  <span className="ml-auto font-mono text-[10px] text-slate-500">
+                    {selectedRawSrtVideos.length}/{batchVideos.length}
+                  </span>
+                </div>
+                <div className="min-h-0 flex-1 overflow-y-auto p-2">
+                  {batchVideos.length ? batchVideos.map((item) => (
+                    <label
+                      key={item.id}
+                      className="flex cursor-pointer items-center gap-2.5 border-b border-slate-800/70 px-2 py-2.5 transition-colors hover:bg-slate-800/60"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={selectedRawSrtVideoIds.has(item.id)}
+                        onChange={(event) => {
+                          setSelectedRawSrtVideoIds((current) => {
+                            const next = new Set(current);
+                            if (event.target.checked) next.add(item.id);
+                            else next.delete(item.id);
+                            return next;
+                          });
+                          setRawSrtActionMessage("");
+                        }}
+                        className="h-3.5 w-3.5 shrink-0 accent-cyan-400"
+                      />
+                      <FileVideo2 className="h-4 w-4 shrink-0 text-cyan-300" />
+                      <span className="min-w-0 flex-1 truncate text-xs text-slate-200" title={item.file.name}>
+                        {item.file.name}
+                      </span>
+                      <span
+                        className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                          item.status === "completed" && item.job?.subtitles.length
+                            ? "bg-emerald-400"
+                            : item.status === "running"
+                              ? "animate-pulse bg-cyan-400"
+                              : item.status === "error"
+                                ? "bg-rose-400"
+                                : "bg-slate-600"
+                        }`}
+                        title={item.status === "completed" && item.job?.subtitles.length ? "SRT hoàn tất" : item.status}
+                      />
+                    </label>
+                  )) : (
+                    <p className="px-3 py-6 text-center text-xs text-slate-500">Chưa có video nào trong danh sách.</p>
+                  )}
+                </div>
+              </aside>
+              <section className="flex min-h-0 flex-col bg-slate-950">
+                <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-800 px-4 py-2.5">
+                  <h3 className="text-[11px] font-semibold text-slate-200">Nội dung phụ đề</h3>
+                  <span className="font-mono text-[10px] text-cyan-300">{completedRawSrtVideos.length} file SRT</span>
+                </div>
+                {rawSrtContent ? (
+                  <pre className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-words p-4 font-mono text-[11px] leading-relaxed text-slate-300">
+                    {rawSrtContent}
+                  </pre>
+                ) : (
+                  <div className="flex min-h-32 flex-1 items-center justify-center p-5 text-center text-xs text-slate-500">
+                    {batchVideos.length
+                      ? "Chọn video có kết quả OCR hoàn tất để xem nội dung SRT."
+                      : "Thêm video vào danh sách để xem các SRT đã trích xuất."}
+                  </div>
+                )}
+              </section>
+            </div>
+            {rawSrtActionMessage && (
+              <footer aria-live="polite" className="shrink-0 border-t border-slate-800 px-4 py-2 text-[10px] text-cyan-200">
+                {rawSrtActionMessage}
+              </footer>
+            )}
           </section>
         </div>
       )}

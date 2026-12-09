@@ -11,6 +11,10 @@ import {
   Button,
   Box,
   Checkbox,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
   FormControlLabel,
   IconButton,
   LinearProgress,
@@ -37,16 +41,31 @@ import {
 } from "lucide-react";
 import { useStoryEditorContext } from "./StoryEditorContext";
 import {
+  BADGE_COLORS,
   getCharacterColorHex,
   getCharacterVoice,
 } from "../storyCharacterUtils";
 import CharacterSettingsModal from "../CharacterSettingsModal";
 import StorySrtExportModal from "../StorySrtExportModal";
-import type { Story, StoryParagraph } from "../../../../types/story";
+import type {
+  Story,
+  StoryCharacter,
+  StoryParagraph,
+} from "../../../../types/story";
 
 type RawInputResult =
-  | { valid: true; paragraphs: StoryParagraph[] }
+  | {
+      valid: true;
+      paragraphs: StoryParagraph[];
+      newCharacterNames: string[];
+    }
   | { valid: false; error: string };
+
+interface ParsedRawInputLine {
+  characterName: string;
+  text: string;
+  pauseBefore?: number;
+}
 
 function serializeProject(project: Story | null) {
   if (!project) return "";
@@ -64,7 +83,8 @@ function serializeProject(project: Story | null) {
 
 function parseRawInput(rawText: string, project: Story): RawInputResult {
   const lines = rawText.split(/\r?\n/);
-  const parsedParagraphs: StoryParagraph[] = [];
+  const parsedLines: ParsedRawInputLine[] = [];
+  const newCharacterNames = new Map<string, string>();
 
   for (const [lineIndex, line] of lines.entries()) {
     if (!line.trim()) continue;
@@ -86,18 +106,6 @@ function parseRawInput(rawText: string, project: Story): RawInputResult {
       lastSeparator === firstSeparator
         ? ""
         : line.slice(lastSeparator + 1).trim();
-    const character = project.characters.find(
-      (item) =>
-        item.name.trim().toLowerCase() === characterName.toLowerCase(),
-    );
-
-    if (!character) {
-      return {
-        valid: false,
-        error: `Dòng ${lineIndex + 1}: không tìm thấy nhân vật "${characterName}" trong dự án.`,
-      };
-    }
-
     let pauseBefore: number | undefined;
     if (pauseText) {
       const parsedPause = Number(pauseText);
@@ -110,25 +118,62 @@ function parseRawInput(rawText: string, project: Story): RawInputResult {
       pauseBefore = parsedPause;
     }
 
-    const existing = project.paragraphs[parsedParagraphs.length];
+    const characterExists = project.characters.some(
+      (item) =>
+        item.name.trim().toLowerCase() === characterName.toLowerCase(),
+    );
+    if (!characterExists) {
+      const normalizedName = characterName.toLowerCase();
+      if (!newCharacterNames.has(normalizedName)) {
+        newCharacterNames.set(normalizedName, characterName);
+      }
+    }
+    parsedLines.push({ characterName, text, pauseBefore });
+  }
+
+  if (newCharacterNames.size > 0) {
+    return {
+      valid: true,
+      paragraphs: [],
+      newCharacterNames: [...newCharacterNames.values()],
+    };
+  }
+
+  const parsedParagraphs: StoryParagraph[] = [];
+  for (const [index, line] of parsedLines.entries()) {
+    const character = project.characters.find(
+      (item) =>
+        item.name.trim().toLowerCase() === line.characterName.toLowerCase(),
+    );
+    if (!character) {
+      return {
+        valid: false,
+        error: `Không tìm thấy nhân vật "${line.characterName}" trong dự án.`,
+      };
+    }
+    const existing = project.paragraphs[index];
     const contentChanged =
       !existing ||
-      existing.text !== text ||
+      existing.text !== line.text ||
       existing.characterId !== character.id;
     parsedParagraphs.push({
       ...existing,
-      id: existing?.id || `p_${Date.now()}_${parsedParagraphs.length + 1}`,
-      index: parsedParagraphs.length + 1,
+      id: existing?.id || `p_${Date.now()}_${index + 1}`,
+      index: index + 1,
       characterId: character.id,
-      text,
-      pauseBefore,
+      text: line.text,
+      pauseBefore: line.pauseBefore,
       status: contentChanged ? "pending" : existing.status,
       audioUrl: contentChanged ? undefined : existing.audioUrl,
       duration: contentChanged ? undefined : existing?.duration,
     });
   }
 
-  return { valid: true, paragraphs: parsedParagraphs };
+  return {
+    valid: true,
+    paragraphs: parsedParagraphs,
+    newCharacterNames: [],
+  };
 }
 
 interface SubtitleRowProps {
@@ -402,6 +447,11 @@ function StorySubtitleList({
   const [view, setView] = useState<"list" | "raw">("list");
   const [rawDraft, setRawDraft] = useState("");
   const [rawError, setRawError] = useState<string | null>(null);
+  const [newRawCharacterNames, setNewRawCharacterNames] = useState<string[]>(
+    [],
+  );
+  const [newRawCharacterDialogOpen, setNewRawCharacterDialogOpen] =
+    useState(false);
   const [characterSettingsOpen, setCharacterSettingsOpen] = useState(false);
   const [srtExportOpen, setSrtExportOpen] = useState(false);
   const [toast, setToast] = useState<{
@@ -744,8 +794,83 @@ function StorySubtitleList({
       setRawError(result.error);
       return;
     }
+    if (result.newCharacterNames.length > 0) return;
     setRawError(null);
     replaceProjectParagraphs(result.paragraphs);
+  };
+
+  const handleReturnToSubtitleList = () => {
+    if (!activeProject) return;
+    const result = parseRawInput(rawDraft, activeProject);
+    if (!result.valid) {
+      setRawError(result.error);
+      return;
+    }
+    if (result.newCharacterNames.length > 0) {
+      setNewRawCharacterNames(result.newCharacterNames);
+      setNewRawCharacterDialogOpen(true);
+      setRawError(null);
+      return;
+    }
+
+    setRawError(null);
+    replaceProjectParagraphs(result.paragraphs);
+    setView("list");
+  };
+
+  const handleConfirmNewRawCharacters = () => {
+    if (!activeProject) return;
+
+    const existingNames = new Set(
+      activeProject.characters.map((character) =>
+        character.name.trim().toLowerCase(),
+      ),
+    );
+    const defaultVoice = voices[0];
+    const addedCharacters: StoryCharacter[] = [];
+    for (const name of newRawCharacterNames) {
+      const normalizedName = name.trim().toLowerCase();
+      if (existingNames.has(normalizedName)) continue;
+      existingNames.add(normalizedName);
+      const colorIndex =
+        (activeProject.characters.length + addedCharacters.length) %
+        BADGE_COLORS.length;
+      addedCharacters.push({
+        id: `char_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        name,
+        voiceId:
+          defaultVoice?.modelId ||
+          "local:hoaimy-vietnamese-vi-medium-ljkjhi",
+        speakerId: defaultVoice?.speakerId,
+        speed: 1,
+        color: BADGE_COLORS[colorIndex].value,
+      });
+    }
+
+    const updatedProject = {
+      ...activeProject,
+      characters: [...activeProject.characters, ...addedCharacters],
+    };
+    const result = parseRawInput(rawDraft, updatedProject);
+    if (!result.valid || result.newCharacterNames.length > 0) {
+      setRawError(
+        result.valid
+          ? `Chưa thể thêm các nhân vật: ${result.newCharacterNames.join(", ")}.`
+          : result.error,
+      );
+      return;
+    }
+
+    setActiveProject((current) =>
+      current?.id === activeProject.id
+        ? { ...current, characters: updatedProject.characters }
+        : current,
+    );
+    replaceProjectParagraphs(result.paragraphs);
+    setRawError(null);
+    setNewRawCharacterDialogOpen(false);
+    setNewRawCharacterNames([]);
+    setView("list");
   };
 
   return (
@@ -876,7 +1001,7 @@ function StorySubtitleList({
                 size="small"
                 aria-label="Xem danh sách phụ đề"
                 aria-pressed={view === "list"}
-                onClick={() => setView("list")}
+                onClick={handleReturnToSubtitleList}
                 sx={{
                   borderRadius: 0,
                   bgcolor: view === "list" ? "action.selected" : "transparent",
@@ -1098,6 +1223,50 @@ function StorySubtitleList({
         )}
       </Box>
       </Paper>
+      <Dialog
+        open={newRawCharacterDialogOpen}
+        onClose={() => {
+          setNewRawCharacterDialogOpen(false);
+          setNewRawCharacterNames([]);
+        }}
+        fullWidth
+        maxWidth="xs"
+      >
+        <DialogTitle>Thêm nhân vật mới?</DialogTitle>
+        <DialogContent>
+          <Typography>
+            Script có các nhân vật chưa nằm trong thiết lập. Bạn có muốn thêm
+            các nhân vật này với giọng mặc định và chuyển sang Danh sách phụ đề
+            không?
+          </Typography>
+          <Box
+            component="ul"
+            sx={{ mb: 0, pl: 3, maxHeight: 240, overflowY: "auto" }}
+          >
+            {newRawCharacterNames.map((name) => (
+              <li key={name}>
+                <Typography component="span">{name}</Typography>
+              </li>
+            ))}
+          </Box>
+        </DialogContent>
+        <DialogActions>
+          <Button
+            onClick={() => {
+              setNewRawCharacterDialogOpen(false);
+              setNewRawCharacterNames([]);
+            }}
+          >
+            Ở lại Raw Input
+          </Button>
+          <Button
+            variant="contained"
+            onClick={handleConfirmNewRawCharacters}
+          >
+            Thêm và chuyển
+          </Button>
+        </DialogActions>
+      </Dialog>
       <CharacterSettingsModal
         isOpen={characterSettingsOpen}
         activeStory={activeProject}

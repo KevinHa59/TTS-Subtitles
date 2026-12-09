@@ -17,6 +17,7 @@ export default function VideoQueueSection({
   handleVideoChange,
   job,
   openSrtBrowser,
+  onImportRawSrts,
   previewSourceVideo,
   previewVideoRow,
   projectJobItems,
@@ -127,6 +128,7 @@ export default function VideoQueueSection({
         allVideosRunning={allVideosRunning}
         allVideosTtsReady={allVideosTtsReady}
         downloadAllSrts={downloadAllSrts}
+        onImportRawSrts={onImportRawSrts}
         queueRowCount={queueRowCount}
         queueRunning={queueRunning}
         runAllVideosAction={runAllVideosAction}

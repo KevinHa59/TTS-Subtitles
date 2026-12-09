@@ -56,6 +56,7 @@ export default function SettingsSidebar({
   mixerTrackAvailability,
   mixerVolumeDrafts,
   openSrtBrowser,
+  onImportRawSrts,
   originalAudioVolumePercent,
   previewError,
   previewSourceVideo,
@@ -228,6 +229,7 @@ export default function SettingsSidebar({
             allVideosRunning={allVideosRunning}
             allVideosTtsReady={allVideosTtsReady}
             downloadAllSrts={downloadAllSrts}
+            onImportRawSrts={onImportRawSrts}
             handleQueueDrop={handleQueueDrop}
             handleSrtChange={handleSrtChange}
             handleVideoChange={handleVideoChange}

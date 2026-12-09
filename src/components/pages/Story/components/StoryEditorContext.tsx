@@ -14,6 +14,10 @@ import type {
   StoryProgress,
 } from "../../../../types/story";
 import type { VoiceOption } from "../storyCharacterUtils";
+import {
+  reindexStoryParagraphs,
+  removeStoryParagraphs,
+} from "../storyParagraphUtils";
 
 export type StoryProjectSummary = Pick<Story, "id" | "title"> & {
   paragraphsCount?: number;
@@ -39,6 +43,9 @@ interface StoryEditorContextValue {
   setProjectListOpen: Dispatch<SetStateAction<boolean>>;
   loadProjects: () => Promise<void>;
   openProject: (projectId: string) => Promise<void>;
+  createChapter: (title: string) => Promise<void>;
+  activateChapter: (chapterId: string) => Promise<void>;
+  renameChapter: (chapterId: string, title: string) => Promise<void>;
   closeProject: () => void;
   deleteProject: (projectId: string) => Promise<void>;
   updateParagraphText: (paragraphIndex: number, text: string) => void;
@@ -62,6 +69,7 @@ interface StoryEditorContextValue {
   toggleParagraphPlayback: (paragraph: StoryParagraph) => void;
   clearAllAudio: () => Promise<void>;
   saveProject: (project?: Story) => Promise<void>;
+  saveProjectWithResult: (project?: Story) => Promise<boolean>;
 }
 
 const StoryEditorContext = createContext<StoryEditorContextValue | null>(null);
@@ -120,23 +128,6 @@ function invalidateCompletedMaster(story: Story): Story {
       : {}),
     timelineMasterAudio: undefined,
   };
-}
-
-function reindexParagraphs(paragraphs: StoryParagraph[]) {
-  return paragraphs.map((paragraph, index) => {
-    const nextIndex = index + 1;
-    return paragraph.index === nextIndex
-      ? paragraph
-      : {
-          ...paragraph,
-          index: nextIndex,
-          status: "pending" as const,
-          audioUrl: undefined,
-          duration: undefined,
-          voiceEffectPresetId: undefined,
-          voiceEffectSettings: undefined,
-        };
-  });
 }
 
 export function StoryEditorProvider({
@@ -458,6 +449,83 @@ export function StoryEditorProvider({
     }
   };
 
+  const createChapter = async (title: string) => {
+    if (!activeProject) throw new Error("Chưa có truyện đang mở.");
+    setError(null);
+    try {
+      const response = await fetch(
+        `/api/stories/${activeProject.id}/chapters`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ title }),
+        },
+      );
+      const data = (await response.json()) as Story & { error?: string };
+      if (!response.ok) {
+        throw new Error(data.error || "Không thể tạo chương.");
+      }
+      setActiveProject(data);
+    } catch (chapterError: unknown) {
+      const message =
+        chapterError instanceof Error
+          ? chapterError.message
+          : "Không thể tạo chương.";
+      setError(message);
+      throw new Error(message);
+    }
+  };
+
+  const activateChapter = async (chapterId: string) => {
+    if (!activeProject) throw new Error("Chưa có truyện đang mở.");
+    setError(null);
+    try {
+      const response = await fetch(
+        `/api/stories/${activeProject.id}/chapters/${chapterId}/activate`,
+        { method: "POST" },
+      );
+      const data = (await response.json()) as Story & { error?: string };
+      if (!response.ok) {
+        throw new Error(data.error || "Không thể mở chương.");
+      }
+      setActiveProject(data);
+    } catch (chapterError: unknown) {
+      const message =
+        chapterError instanceof Error
+          ? chapterError.message
+          : "Không thể mở chương.";
+      setError(message);
+      throw new Error(message);
+    }
+  };
+
+  const renameChapter = async (chapterId: string, title: string) => {
+    if (!activeProject) throw new Error("Chưa có truyện đang mở.");
+    setError(null);
+    try {
+      const response = await fetch(
+        `/api/stories/${activeProject.id}/chapters/${chapterId}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ title }),
+        },
+      );
+      const data = (await response.json()) as Story & { error?: string };
+      if (!response.ok) {
+        throw new Error(data.error || "Không thể đổi tên chương.");
+      }
+      setActiveProject(data);
+    } catch (chapterError: unknown) {
+      const message =
+        chapterError instanceof Error
+          ? chapterError.message
+          : "Không thể đổi tên chương.";
+      setError(message);
+      throw new Error(message);
+    }
+  };
+
   const closeProject = () => {
     loadRequestId.current += 1;
     storyEventsRef.current?.close();
@@ -642,40 +710,60 @@ export function StoryEditorProvider({
         ...(current.status === "completed"
           ? { status: "idle" as const, masterAudio: undefined }
           : {}),
-        paragraphs: reindexParagraphs(paragraphs),
+        paragraphs: reindexStoryParagraphs(paragraphs),
       };
     });
   };
 
   const deleteParagraph = (paragraphId: string) => {
-    setActiveProject((current) =>
-      current
-        ? invalidateCompletedMaster({
-            ...current,
-            paragraphs: reindexParagraphs(
-              current.paragraphs.filter(
-                (paragraph) => paragraph.id !== paragraphId,
-              ),
-            ),
-          })
-        : current,
-    );
+    setActiveProject((current) => {
+      if (!current) return current;
+      const paragraphs = removeStoryParagraphs(current.paragraphs, [
+        paragraphId,
+      ]);
+      const remainingIds = new Set(paragraphs.map((paragraph) => paragraph.id));
+      const paragraphsById = new Map(
+        paragraphs.map((paragraph) => [paragraph.id, paragraph]),
+      );
+      return invalidateCompletedMaster({
+        ...current,
+        paragraphs,
+        timelineCues: current.timelineCues
+          ?.filter((cue) => remainingIds.has(cue.paragraphId))
+          .map((cue) => {
+            const paragraph = paragraphsById.get(cue.paragraphId);
+            return paragraph?.audioUrl
+              ? { ...cue, audioUrl: paragraph.audioUrl }
+              : cue;
+          }),
+      });
+    });
   };
 
   const deleteParagraphs = (paragraphIds: string[]) => {
-    const selectedIds = new Set(paragraphIds);
-    setActiveProject((current) =>
-      current
-        ? invalidateCompletedMaster({
-            ...current,
-            paragraphs: reindexParagraphs(
-              current.paragraphs.filter(
-                (paragraph) => !selectedIds.has(paragraph.id),
-              ),
-            ),
-          })
-        : current,
-    );
+    setActiveProject((current) => {
+      if (!current) return current;
+      const paragraphs = removeStoryParagraphs(
+        current.paragraphs,
+        paragraphIds,
+      );
+      const remainingIds = new Set(paragraphs.map((paragraph) => paragraph.id));
+      const paragraphsById = new Map(
+        paragraphs.map((paragraph) => [paragraph.id, paragraph]),
+      );
+      return invalidateCompletedMaster({
+        ...current,
+        paragraphs,
+        timelineCues: current.timelineCues
+          ?.filter((cue) => remainingIds.has(cue.paragraphId))
+          .map((cue) => {
+            const paragraph = paragraphsById.get(cue.paragraphId);
+            return paragraph?.audioUrl
+              ? { ...cue, audioUrl: paragraph.audioUrl }
+              : cue;
+          }),
+      });
+    });
   };
 
   const canMergeSelectedParagraphs = (paragraphIds: string[]) =>
@@ -721,7 +809,7 @@ export function StoryEditorProvider({
         ...(current.status === "completed"
           ? { status: "idle" as const, masterAudio: undefined }
           : {}),
-        paragraphs: reindexParagraphs(
+        paragraphs: reindexStoryParagraphs(
           current.paragraphs
             .filter((paragraph) => !consumedIds.has(paragraph.id))
             .map(
@@ -733,8 +821,10 @@ export function StoryEditorProvider({
     });
   };
 
-  const saveProject = async (projectToSave = activeProject) => {
-    if (!projectToSave) return;
+  const saveProjectWithResult = async (
+    projectToSave = activeProject,
+  ): Promise<boolean> => {
+    if (!projectToSave) return false;
 
     setIsSavingProject(true);
     setError(null);
@@ -765,13 +855,19 @@ export function StoryEditorProvider({
             : project,
         ),
       );
+      return true;
     } catch (saveError: unknown) {
       setError(
         saveError instanceof Error ? saveError.message : "Không thể lưu dự án.",
       );
+      return false;
     } finally {
       setIsSavingProject(false);
     }
+  };
+
+  const saveProject = async (projectToSave = activeProject) => {
+    await saveProjectWithResult(projectToSave);
   };
 
   const startAudioGeneration = async (paragraphIds?: string[]) => {
@@ -924,6 +1020,9 @@ export function StoryEditorProvider({
         setProjectListOpen,
         loadProjects,
         openProject,
+        createChapter,
+        activateChapter,
+        renameChapter,
         closeProject,
         deleteProject,
         updateParagraphText,
@@ -941,6 +1040,7 @@ export function StoryEditorProvider({
         toggleParagraphPlayback,
         clearAllAudio,
         saveProject,
+        saveProjectWithResult,
       }}
     >
       {children}

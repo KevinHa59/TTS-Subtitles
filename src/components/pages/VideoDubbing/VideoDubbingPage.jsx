@@ -7,6 +7,10 @@ import {
   analyzeSrtContent,
   formatVideoDubbingSrt,
 } from "../../../utils/videoDubbingSrt";
+import {
+  matchRawSrtBlocksToVideos,
+  parseRawSrtBlocks,
+} from "../../../utils/rawSrtImport";
 import { filterSubtitleAudioItems } from "../../../utils/subtitleAudioFilters";
 import { combineSubtitleCueWithPrevious } from "../../../utils/videoDubbingSubtitleEditing";
 import {
@@ -2615,7 +2619,10 @@ export default function VideoDubbingPage() {
       .trim()
       .toLocaleLowerCase();
   const handleSrtFiles = async (files, targetVideoId, matchByName = false) => {
-    if (files.length === 0 || queueRunning) return;
+    if (files.length === 0 || queueRunning) {
+      return { importedCount: 0, failedFileNames: files.map((file) => file.name) };
+    }
+    const failedEntryIds = new Set();
     const queued = files.map((file) => {
       const matchingVideos = videoFiles.filter(
         (item) => fileStem(item.name) === fileStem(file.name),
@@ -2687,6 +2694,7 @@ export default function VideoDubbingPage() {
           );
         }
       } catch (error) {
+        failedEntryIds.add(entry.id);
         const message =
           error instanceof Error
             ? error.message
@@ -2701,10 +2709,22 @@ export default function VideoDubbingPage() {
     if (sourceSrtsToSave.length > 0) {
       try {
         const project = await ensureImportProject(sourceSrtsToSave[0].fileName);
-        const replacementIds = new Set(sourceSrtsToSave.map((item) => item.id));
         const sourceSrts = [
           ...(project.sourceSrts || []).filter(
-            (item) => !replacementIds.has(item.id),
+            (existing) =>
+              !sourceSrtsToSave.some((replacement) => {
+                if (existing.id === replacement.id) return true;
+                if (
+                  replacement.videoId &&
+                  existing.videoId === replacement.videoId
+                ) {
+                  return true;
+                }
+                return (
+                  !existing.videoId &&
+                  fileStem(existing.fileName) === fileStem(replacement.fileName)
+                );
+              }),
           ),
           ...sourceSrtsToSave,
         ];
@@ -2730,6 +2750,7 @@ export default function VideoDubbingPage() {
           ...items.filter((item) => item.id !== savedProject.id),
         ]);
       } catch (error) {
+        sourceSrtsToSave.forEach((source) => failedEntryIds.add(source.id));
         const message =
           error instanceof Error
             ? error.message
@@ -2743,6 +2764,40 @@ export default function VideoDubbingPage() {
         );
       }
     }
+    const failedFileNames = queued
+      .filter((entry) => failedEntryIds.has(entry.id))
+      .map((entry) => entry.fileName);
+    return {
+      importedCount: queued.length - failedEntryIds.size,
+      failedFileNames,
+    };
+  };
+  const importRawSrts = async (rawText) => {
+    const blocks = parseRawSrtBlocks(rawText);
+    if (blocks.length === 0) {
+      throw new Error("Không tìm thấy block SRT có tên file và timestamp hợp lệ.");
+    }
+
+    const { matched, skipped } = matchRawSrtBlocksToVideos(blocks, videoFiles);
+    if (matched.length === 0) {
+      return {
+        importedCount: 0,
+        skippedCount: skipped.length,
+        failedFileNames: [],
+      };
+    }
+
+    const files = matched.map(
+      (block) =>
+        new File([block.content], block.fileName, {
+          type: "text/plain;charset=utf-8",
+        }),
+    );
+    const result = await handleSrtFiles(files, undefined, false);
+    return {
+      ...result,
+      skippedCount: skipped.length,
+    };
   };
   const handleQueueDrop = (event, targetVideoId) => {
     event.preventDefault();
@@ -7879,6 +7934,7 @@ export default function VideoDubbingPage() {
           cancelSeparation={cancelSeparation}
           createMaster={createMaster}
           downloadAllSrts={downloadAllSrts}
+          onImportRawSrts={importRawSrts}
           finalMix={finalMix}
           handleQueueDrop={handleQueueDrop}
           handleSrtChange={handleSrtChange}

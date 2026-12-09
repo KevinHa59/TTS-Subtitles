@@ -90,10 +90,16 @@ export async function renderTimelineMasterAudio(
     `timeline-master-${runId}.mp3`,
   );
   const filters = sources.map((source, index) => {
-    const delayMs = Math.round(source.startTime * 1000);
+    const delayMs = Math.round(
+      source.startTime * source.playbackRate * 1000,
+    );
     const sourceLabel = `[${index}:a]`;
     const outputLabel = `[audio${index}]`;
-    return `${sourceLabel}atrim=start=${formatFilterNumber(source.sourceStartTime)}:end=${formatFilterNumber(source.sourceEndTime)},asetpts=PTS-STARTPTS,atempo=${formatFilterNumber(source.playbackRate)},volume=${formatFilterNumber(source.volume)},adelay=delays=${delayMs}:all=1${outputLabel}`;
+    const tempoFilter =
+      source.playbackRate === 1
+        ? ""
+        : `,atempo=${formatFilterNumber(source.playbackRate)}`;
+    return `${sourceLabel}atrim=start=${formatFilterNumber(source.sourceStartTime)}:end=${formatFilterNumber(source.sourceEndTime)},asetpts=PTS-STARTPTS,volume=${formatFilterNumber(source.volume)},adelay=delays=${delayMs}:all=1${tempoFilter},asetpts=PTS-STARTPTS${outputLabel}`;
   });
   const audioLabels = sources.map((_, index) => `[audio${index}]`).join("");
   filters.push(

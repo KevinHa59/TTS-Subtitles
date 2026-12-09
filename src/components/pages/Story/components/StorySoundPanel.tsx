@@ -20,11 +20,12 @@ import {
 import { AudioLines, Music2, Pause, Play, RefreshCw } from "lucide-react";
 import type { StorySoundAsset } from "../../../../types/story";
 
-type SoundCategory = "music" | "sfx";
+type SoundCategory = "music" | "sfx" | "soundtrack";
 
 interface SoundLibrary {
   music: StorySoundAsset[];
   sfx: StorySoundAsset[];
+  soundtrack: StorySoundAsset[];
 }
 
 function isSoundTrack(value: unknown): value is StorySoundAsset {
@@ -96,7 +97,11 @@ function setSoundAssetDragImage(
 function StorySoundPanel() {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [category, setCategory] = useState<SoundCategory>("music");
-  const [library, setLibrary] = useState<SoundLibrary>({ music: [], sfx: [] });
+  const [library, setLibrary] = useState<SoundLibrary>({
+    music: [],
+    sfx: [],
+    soundtrack: [],
+  });
   const [selectedTrack, setSelectedTrack] = useState<StorySoundAsset | null>(
     null,
   );
@@ -129,15 +134,22 @@ function StorySoundPanel() {
           typeof data !== "object" ||
           !("music" in data) ||
           !("sfx" in data) ||
+          !("soundtrack" in data) ||
           !Array.isArray(data.music) ||
           !Array.isArray(data.sfx) ||
+          !Array.isArray(data.soundtrack) ||
           !data.music.every(isSoundTrack) ||
-          !data.sfx.every(isSoundTrack)
+          !data.sfx.every(isSoundTrack) ||
+          !data.soundtrack.every(isSoundTrack)
         ) {
           throw new Error("Dữ liệu thư viện audio không hợp lệ.");
         }
         if (!cancelled) {
-          setLibrary({ music: data.music, sfx: data.sfx });
+          setLibrary({
+            music: data.music,
+            sfx: data.sfx,
+            soundtrack: data.soundtrack,
+          });
         }
       } catch (error: unknown) {
         if (!cancelled) {
@@ -174,9 +186,7 @@ function StorySoundPanel() {
     audio.load();
     void audio.play().catch((error: unknown) => {
       setPlaybackError(
-        error instanceof Error
-          ? error.message
-          : "Không thể phát audio này.",
+        error instanceof Error ? error.message : "Không thể phát audio này.",
       );
     });
   };
@@ -197,9 +207,7 @@ function StorySoundPanel() {
     if (audio.paused) {
       void audio.play().catch((error: unknown) => {
         setPlaybackError(
-          error instanceof Error
-            ? error.message
-            : "Không thể phát audio này.",
+          error instanceof Error ? error.message : "Không thể phát audio này.",
         );
       });
     } else {
@@ -248,6 +256,16 @@ function StorySoundPanel() {
           <AudioLines size={16} />
           <Typography variant="body2" sx={{ ml: 1 }}>
             SoundFX
+          </Typography>
+        </ListItemButton>
+        <ListItemButton
+          selected={category === "soundtrack"}
+          onClick={() => handleCategoryChange("soundtrack")}
+          sx={{ borderRadius: 1, px: 1 }}
+        >
+          <AudioLines size={16} />
+          <Typography variant="body2" sx={{ ml: 1 }}>
+            Sound Track
           </Typography>
         </ListItemButton>
       </Box>
